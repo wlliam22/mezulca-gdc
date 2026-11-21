@@ -3,6 +3,7 @@ import {
     collection,
     addDoc,
     getDocs,
+    getDoc,
     query,
     where,
     onSnapshot,
@@ -18,6 +19,7 @@ const COLLECTION_NAME = "cotizaciones";
 export const DIAS_CREDITO = 5;
 
 export function calcularEstatus(cot) {
+    if (cot.pagadaManual) return "Pagado";
     const saldo = round2((Number(cot.montoDeudaUSD) || 0) - (Number(cot.montoPagadoUSD) || 0));
     if (saldo <= 0) return "Pagado";
     return calcularDiasVencidos(cot.fechaVencimiento) > 0 ? "Vencido" : "Vigente";
@@ -36,6 +38,8 @@ function procesarCotizacionDoc(docSnap) {
     let deudaUSD = Number(data.montoDeudaUSD) || 0;
     const deudaBs = Number(data.montoDeudaBs) || 0;
     const tasa = Number(data.tasaBCV) || 0;
+    const monedaOrigen = data.monedaOrigen ||
+        (deudaUSD === 0 && deudaBs > 0 ? 'Bs' : 'USD');
     
     // 🔥 SI NO HAY USD PERO SÍ BS, CALCULAMOS EL USD
     if (deudaUSD === 0 && deudaBs > 0) {
@@ -46,7 +50,7 @@ function procesarCotizacionDoc(docSnap) {
     }
 
     const pagado = Number(data.montoPagadoUSD) || 0;
-    const saldo = Math.max(0, round2(deudaUSD - pagado));
+    const saldo = data.pagadaManual ? 0 : Math.max(0, round2(deudaUSD - pagado));
     
     // Recalculamos el estatus con el USD real
     const cotTemp = { ...data, montoDeudaUSD: deudaUSD };
@@ -57,6 +61,8 @@ function procesarCotizacionDoc(docSnap) {
         ...data,
         montoDeudaUSD: deudaUSD, // Sobrescribimos con el valor calculado
         montoDeudaBs: deudaBs,
+        monedaOrigen,
+        pagadaManual: data.pagadaManual === true,
         observaciones: data.observaciones || '',
         tasaBCV: tasa,
         saldoPendiente: saldo,
@@ -72,9 +78,12 @@ function procesarCotizacionDoc(docSnap) {
  */
 export async function crearCotizacion(data) {
     const numeroFactura = (data.numeroFactura || '').trim();
-    const montoUSD = round2(data.montoDeudaUSD);
+    const montoUSDIngresado = round2(data.montoDeudaUSD);
+    const montoBsManual = Number(data.montoDeudaBs) || 0;
+    const monedaOrigen = data.monedaOrigen === 'Bs' ? 'Bs' : 'USD';
 
-    if (!numeroFactura || !data.clienteId || !data.fechaEmision || !(montoUSD > 0)) {
+    if (!numeroFactura || !data.clienteId || !data.fechaEmision ||
+        (monedaOrigen === 'USD' ? !(montoUSDIngresado > 0) : !(montoBsManual > 0))) {
         throw new Error('Faltan datos obligatorios de la cotización');
     }
 
@@ -89,7 +98,12 @@ export async function crearCotizacion(data) {
     }
 
     const tasa = await obtenerTasaBCV();
-    const montoBsManual = Number(data.montoDeudaBs) || 0;
+    if (monedaOrigen === 'Bs' && !(tasa > 0)) {
+        throw new Error('No se pudo obtener la tasa BCV para convertir el monto en Bs');
+    }
+    const montoUSD = monedaOrigen === 'Bs'
+        ? round2(montoBsManual / tasa)
+        : montoUSDIngresado;
     const montoBs = montoBsManual > 0 ? round2(montoBsManual) : round2(montoUSD * tasa);
 
     const docRef = await addDoc(collection(db, COLLECTION_NAME), {
@@ -101,8 +115,10 @@ export async function crearCotizacion(data) {
         fechaVencimiento: sumarDias(data.fechaEmision, DIAS_CREDITO),      // 'YYYY-MM-DD'
         montoDeudaUSD: montoUSD,
         montoDeudaBs: montoBs,
+        monedaOrigen,
         tasaBCV: tasa,
         montoPagadoUSD: 0,
+        pagadaManual: false,
         observaciones: (data.observaciones || '').trim(),
         fechaCarga: getHoy(),
         mesCorte: getMesActual(),
@@ -118,6 +134,49 @@ export async function eliminarCotizacion(cotizacionId) {
     await updateDoc(doc(db, COLLECTION_NAME, cotizacionId), {
         activo: false,
         eliminadoAt: serverTimestamp()
+    });
+    return { success: true };
+}
+
+export async function restaurarCotizacion(cotizacionId) {
+    const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
+    const eliminada = await getDoc(cotRef);
+    if (!eliminada.exists() || eliminada.data().activo !== false) {
+        throw new Error('La cotización eliminada no existe');
+    }
+
+    const numeroFactura = eliminada.data().numeroFactura;
+    const duplicadas = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where("activo", "==", true),
+        where("numeroFactura", "==", numeroFactura)
+    ));
+    if (!duplicadas.empty) {
+        throw new Error(`Ya existe una cotización activa con el número ${numeroFactura}`);
+    }
+
+    await updateDoc(cotRef, {
+        activo: true,
+        restauradoAt: serverTimestamp()
+    });
+    return { success: true };
+}
+
+export async function obtenerCotizacionesEliminadas() {
+    const snapshot = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where("activo", "==", false)
+    ));
+    const cotizaciones = snapshot.docs.map(procesarCotizacionDoc);
+    cotizaciones.sort((a, b) => createdAtMs(b) - createdAtMs(a));
+    return cotizaciones;
+}
+
+export async function actualizarPagoManual(cotizacionId, pagada) {
+    const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
+    await updateDoc(cotRef, {
+        pagadaManual: Boolean(pagada),
+        updatedAt: serverTimestamp()
     });
     return { success: true };
 }

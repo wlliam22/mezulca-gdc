@@ -96,6 +96,24 @@ export function configurarFormCotizacion(recargarCallback) {
 
     const fechaEmision = document.getElementById('cotFechaEmision');
     const preview = document.getElementById('cotFechaVencimientoPreview');
+    const monedaOrigen = document.getElementById('cotMonedaOrigen');
+    const montoUSDInput = document.getElementById('cotMontoUSD');
+    const montoBsInput = document.getElementById('cotMontoBs');
+    const montoUSDLabel = document.getElementById('cotMontoUSDLabel');
+    const montoBsLabel = document.getElementById('cotMontoBsLabel');
+
+    function actualizarCamposMonto() {
+        const enBs = monedaOrigen.value === 'Bs';
+        montoUSDInput.required = !enBs;
+        montoUSDInput.disabled = enBs;
+        montoBsInput.required = enBs;
+        montoBsInput.min = enBs ? '0.01' : '0';
+        montoUSDInput.parentElement.classList.toggle('hidden', enBs);
+        montoUSDLabel.textContent = 'Monto Deuda ($) *';
+        montoBsLabel.textContent = enBs
+            ? 'Monto Deuda (Bs) *'
+            : 'Monto Deuda (Bs) (opcional; se calcula con la tasa BCV si queda vacío)';
+    }
 
     function actualizarVencimiento() {
         if (!fechaEmision.value) {
@@ -109,9 +127,12 @@ export function configurarFormCotizacion(recargarCallback) {
     }
 
     fechaEmision.addEventListener('change', actualizarVencimiento);
+    monedaOrigen.addEventListener('change', actualizarCamposMonto);
 
     document.getElementById('btnNuevaCotizacion')?.addEventListener('click', () => {
         form.reset();
+        monedaOrigen.value = 'USD';
+        actualizarCamposMonto();
         fechaEmision.value = getHoy();
         actualizarVencimiento();
         abrirModal('modalCotizacion');
@@ -124,11 +145,13 @@ export function configurarFormCotizacion(recargarCallback) {
         const clienteSelect = document.getElementById('cotCliente');
         const clienteId = clienteSelect.value;
         const clienteNombre = clienteSelect.selectedOptions[0]?.text || '';
-        const montoUSD = parseFloat(document.getElementById('cotMontoUSD').value);
+        const moneda = monedaOrigen.value;
+        const montoUSD = parseFloat(montoUSDInput.value) || 0;
         const montoBs = parseFloat(document.getElementById('cotMontoBs').value) || 0;
         const observaciones = document.getElementById('cotObservaciones').value.trim();
 
-        if (!numeroFactura || !clienteId || !fechaEmision.value || !(montoUSD > 0)) {
+        const montoValido = moneda === 'Bs' ? montoBs > 0 : montoUSD > 0;
+        if (!numeroFactura || !clienteId || !fechaEmision.value || !montoValido) {
             showToast('Por favor completa los campos obligatorios', 'warning');
             return;
         }
@@ -143,6 +166,7 @@ export function configurarFormCotizacion(recargarCallback) {
                 fechaEmision: fechaEmision.value,
                 montoDeudaBs: montoBs,
                 montoDeudaUSD: montoUSD,
+                monedaOrigen: moneda,
                 observaciones
             });
 
@@ -159,6 +183,7 @@ export function configurarFormCotizacion(recargarCallback) {
             btn.disabled = false;
         }
     });
+    actualizarCamposMonto();
 }
 
 /* -------------------------------- ABONO -------------------------------- */

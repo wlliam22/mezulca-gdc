@@ -33,6 +33,8 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
                            'bg-blue-100 text-blue-800';
         const icono = cot.estatus === 'Pagado' ? 'fa-check-circle' :
                       cot.estatus === 'Vencido' ? 'fa-exclamation-circle' : 'fa-clock';
+        const pagadaPorAbonos = (Number(cot.montoPagadoUSD) || 0) >=
+            (Number(cot.montoDeudaUSD) || 0) - 0.01;
 
         const obs = cot.observaciones
             ? `<i class="fas fa-comment-dots text-gray-400 ml-1" title="${e(cot.observaciones)}"></i>` : '';
@@ -59,6 +61,13 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
                 </td>
                 <td class="px-4 py-3 text-sm text-center">
                     <div class="flex justify-center gap-2">
+                        <label class="inline-flex items-center gap-1 text-xs text-gray-600" title="Marcar cotización como pagada">
+                            <input type="checkbox" class="toggle-pago-cotizacion rounded text-green-600 focus:ring-green-500"
+                                   data-cotizacion-id="${e(cot.id)}"
+                                   ${cot.estatus === 'Pagado' ? 'checked' : ''}
+                                   ${cot.estatus === 'Pagado' && pagadaPorAbonos ? 'disabled' : ''}>
+                            Pagada
+                        </label>
                         ${cot.estatus !== 'Pagado' ? `
                             <button type="button" class="btn-abono px-2.5 py-1 text-xs font-medium bg-green-50 text-green-700 hover:bg-green-100 rounded transition border border-green-200 shadow-sm cursor-pointer"
                                     data-cotizacion-id="${e(cot.id)}"
@@ -95,6 +104,54 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
     tbody.querySelectorAll('.btn-eliminar-cotizacion').forEach(btn => {
         btn.addEventListener('click', function () {
             window.dispatchEvent(new CustomEvent('eliminarCotizacion', {
+                detail: {
+                    cotizacionId: this.dataset.cotizacionId,
+                    numeroFactura: this.dataset.factura
+                }
+            }));
+        });
+    });
+
+    tbody.querySelectorAll('.toggle-pago-cotizacion').forEach(input => {
+        input.addEventListener('change', function () {
+            window.dispatchEvent(new CustomEvent('cambiarPagoCotizacion', {
+                detail: {
+                    cotizacionId: this.dataset.cotizacionId,
+                    pagada: this.checked,
+                    checkbox: this
+                }
+            }));
+        });
+    });
+}
+
+export function renderizarCotizacionesEliminadas(cotizaciones = [], containerId) {
+    const tbody = document.getElementById(containerId);
+    if (!tbody) return;
+    if (!cotizaciones.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-gray-500">No hay cotizaciones eliminadas</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = cotizaciones.map((cot) => `
+        <tr>
+            <td class="px-4 py-3 font-mono">${e(cot.numeroFactura) || '-'}</td>
+            <td class="px-4 py-3">${formatFechaCorta(cot.fechaEmision)}</td>
+            <td class="px-4 py-3">${e(cot.clienteNombre) || '-'}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
+            <td class="px-4 py-3 text-right whitespace-nowrap">${formatUSD(cot.montoDeudaUSD)}</td>
+            <td class="px-4 py-3 text-center">
+                <button type="button" class="btn-restaurar-cotizacion px-3 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200"
+                    data-cotizacion-id="${e(cot.id)}" data-factura="${e(cot.numeroFactura)}">
+                    <i class="fas fa-undo mr-1"></i>Restaurar
+                </button>
+            </td>
+        </tr>
+    `).join('');
+
+    tbody.querySelectorAll('.btn-restaurar-cotizacion').forEach((btn) => {
+        btn.addEventListener('click', function () {
+            window.dispatchEvent(new CustomEvent('restaurarCotizacion', {
                 detail: {
                     cotizacionId: this.dataset.cotizacionId,
                     numeroFactura: this.dataset.factura
@@ -198,12 +255,16 @@ export function renderizarClientes(clientes, containerId) {
 export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], abonos = []) {
     const td = 'border: 1px solid #000; padding: 5px;';
     let totalSubTotalUSD = 0;
+    let totalSubTotalBs = 0;
     let totalAbonoUSD = 0;
+    let saldoPendiente = 0;
 
     const filasCotizaciones = cotizaciones.map((cot, index) => {
         totalSubTotalUSD += (cot.montoDeudaUSD || 0);
+        totalSubTotalBs += (cot.montoDeudaBs || 0);
+        saldoPendiente += Number(cot.saldoPendiente) || 0;
 
-        const status = (cot.saldoPendiente || 0) <= 0 ? 'PAGADA'
+        const status = cot.estatus === 'Pagado' ? 'PAGADA'
                      : (cot.montoPagadoUSD || 0) > 0 ? 'ABONO'
                      : 'PENDIENTE';
 
@@ -214,6 +275,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                 <td style="${td} text-align: center;">${e(cot.observaciones) || '-'}</td>
                 <td style="${td} text-align: center;">${status}</td>
                 <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>
             </tr>
         `;
@@ -238,7 +300,6 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
         `;
     }).join('');
 
-    const saldoPendiente = totalSubTotalUSD - totalAbonoUSD;
     const hoy = new Date();
 
     return `
@@ -246,7 +307,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
             <table style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #000;">
                 <thead>
                     <tr>
-                        <td colspan="6" style="${td} padding: 10px; background-color: #ffffff;">
+                        <td colspan="7" style="${td} padding: 10px; background-color: #ffffff;">
                             <div style="display: flex; justify-content: space-between; align-items: center;">
                                 <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase;">
                                     RESUMEN ${e(nombreCliente)} ${hoy.getFullYear()}
@@ -263,11 +324,12 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                         <th style="${td}">Observacion</th>
                         <th style="${td}">STATUS</th>
                         <th style="${td}">FECHA</th>
+                        <th style="${td} text-align: right;">MONTO Bs</th>
                         <th style="${td} text-align: right;">MONTO $</th>
                     </tr>
                 </thead>
                 <tbody>
-                    ${filasCotizaciones || `<tr><td colspan="6" style="${td} padding: 10px; text-align: center;">Sin registros de cotizaciones</td></tr>`}
+                    ${filasCotizaciones || `<tr><td colspan="7" style="${td} padding: 10px; text-align: center;">Sin registros de cotizaciones</td></tr>`}
                 </tbody>
             </table>
 
@@ -276,8 +338,8 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                     <tr style="background-color: #f2f2f2; font-weight: bold;">
                         <th style="${td} text-align: center;">COTIZACION DOLAR BCV DEL DIA</th>
                         <th style="${td} text-align: center;">DEPOSITO (Bs)</th>
-                        <th style="${td} text-align: center;" colspan="2">Sub Total (Dolares)</th>
-                        <th style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalSubTotalUSD)}</th>
+                        <th style="${td} text-align: center;" colspan="2">Sub Total (Bs / Dolares)</th>
+                        <th style="${td} text-align: right; white-space: nowrap;">${formatBs(totalSubTotalBs)} / ${formatUSD(totalSubTotalUSD)}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -362,6 +424,61 @@ export function renderizarReporteMensualHTML(nombreMes, cotizaciones = []) {
                         <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalUSD)}</td>
                         <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalAbonado)}</td>
                         <td colspan="2" style="${td}"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    `;
+}
+
+export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
+    const td = 'border: 1px solid #000; padding: 5px;';
+    let totalBs = 0;
+    let totalUSD = 0;
+    const filas = cotizaciones.map((cot) => {
+        totalBs += Number(cot.montoDeudaBs) || 0;
+        totalUSD += Number(cot.montoDeudaUSD) || 0;
+        return `
+            <tr>
+                <td style="${td} font-family: monospace;">${e(cot.numeroFactura) || '-'}</td>
+                <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td style="${td}">${e(cot.clienteNombre) || '-'}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${formatBs(cot.montoDeudaBs)}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>
+                <td style="${td} text-align: center;">Pagada${cot.pagadaManual ? ' (marcada manualmente)' : ''}</td>
+            </tr>
+        `;
+    }).join('');
+
+    return `
+        <div style="font-family: Arial, sans-serif; color: #000; width: 100%; padding: 10px;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000;">
+                <thead>
+                    <tr>
+                        <td colspan="6" style="${td} padding: 10px; text-align: center;">
+                            <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase;">
+                                COTIZACIONES PAGADAS - ${e(referencia).toUpperCase()}
+                            </h2>
+                        </td>
+                    </tr>
+                    <tr style="background-color: #f2f2f2; font-weight: bold; text-align: center;">
+                        <th style="${td}">No. FACTURA</th>
+                        <th style="${td}">EMISION</th>
+                        <th style="${td}">CLIENTE</th>
+                        <th style="${td}">MONTO Bs</th>
+                        <th style="${td}">MONTO $</th>
+                        <th style="${td}">ESTADO</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filas || `<tr><td colspan="6" style="${td} padding: 10px; text-align: center;">No hay cotizaciones pagadas</td></tr>`}
+                </tbody>
+                <tfoot>
+                    <tr style="font-weight: bold; background-color: #e6e6e6;">
+                        <td colspan="3" style="${td} text-align: right;">TOTALES:</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatBs(totalBs)}</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalUSD)}</td>
+                        <td style="${td}"></td>
                     </tr>
                 </tfoot>
             </table>

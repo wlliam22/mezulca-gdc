@@ -8,6 +8,9 @@ import {
   obtenerCotizacionesPorMes,
   obtenerCotizacionesPorCliente,
   eliminarCotizacion,
+  obtenerCotizacionesEliminadas,
+  restaurarCotizacion,
+  actualizarPagoManual,
 } from "./services/cotizacion.service.js";
 import {
   obtenerAbonosPorCliente,
@@ -20,6 +23,8 @@ import {
   renderizarClientes,
   renderizarReporteClienteHTML,
   renderizarReporteMensualHTML,
+  renderizarCotizacionesEliminadas,
+  renderizarReportePagadasHTML,
 } from "./ui/renderer.js";
 import {
   configurarModales,
@@ -41,6 +46,7 @@ import { mostrarConfirmacion } from "./utils/dialog.js";
 let unsubscribeCotizaciones = null;
 let clientesCache = [];
 let cotizacionesMes = [];
+let cotizacionesEliminadas = [];
 
 (async function init() {
   const user = await checkAuth();
@@ -63,6 +69,10 @@ let cotizacionesMes = [];
 
   const mesSelector = document.getElementById("mesSelector");
   const buscarInput = document.getElementById("buscarCliente");
+  const filtroFechaDesde = document.getElementById("filtroFechaDesde");
+  const filtroFechaHasta = document.getElementById("filtroFechaHasta");
+  const filtroMoneda = document.getElementById("filtroMoneda");
+  const filtroClienteCotizaciones = document.getElementById("filtroClienteCotizaciones");
   const busqueda = () => buscarInput?.value?.trim().toLowerCase() || "";
 
   /* ---------- Tasa BCV en el header ---------- */
@@ -168,6 +178,11 @@ let cotizacionesMes = [];
         clientesCache,
         "Todos los clientes",
       );
+      cargarClientesEnSelect(
+        "filtroClienteCotizaciones",
+        clientesCache,
+        "Todos los clientes",
+      );
       pintarClientes();
     } catch (error) {
       console.error("Error al cargar clientes:", error);
@@ -178,13 +193,20 @@ let cotizacionesMes = [];
   /* ---------- Cotizaciones (tiempo real) ---------- */
   function pintarCotizaciones() {
     const b = busqueda();
-    const lista = b
-      ? cotizacionesMes.filter(
-          (cot) =>
-            (cot.clienteNombre || "").toLowerCase().includes(b) ||
-            (cot.numeroFactura || "").toLowerCase().includes(b),
-        )
-      : cotizacionesMes;
+    const desde = filtroFechaDesde?.value || "";
+    const hasta = filtroFechaHasta?.value || "";
+    const moneda = filtroMoneda?.value || "";
+    const clienteId = filtroClienteCotizaciones?.value || "";
+    const lista = cotizacionesMes.filter((cot) => {
+      const fecha = String(cot.fechaEmision || "");
+      return (!b ||
+          (cot.clienteNombre || "").toLowerCase().includes(b) ||
+          (cot.numeroFactura || "").toLowerCase().includes(b)) &&
+        (!desde || fecha >= desde) &&
+        (!hasta || fecha <= hasta) &&
+        (!moneda || (cot.monedaOrigen || "USD") === moneda) &&
+        (!clienteId || cot.clienteId === clienteId);
+    });
 
     renderizarCotizaciones(lista, "tbodyCotizaciones");
     renderizarResumenDia(cotizacionesMes);
@@ -198,7 +220,9 @@ let cotizacionesMes = [];
         console.warn(err);
       }
     }
-    const mes = mesSelector?.value || getMesActual();
+    const mes = (filtroFechaDesde?.value || filtroFechaHasta?.value)
+      ? ""
+      : (mesSelector?.value || getMesActual());
     unsubscribeCotizaciones = escucharCotizaciones(mes, (cotizaciones) => {
       cotizacionesMes = cotizaciones;
       pintarCotizaciones();
@@ -207,8 +231,18 @@ let cotizacionesMes = [];
 
   if (mesSelector) {
     mesSelector.value = getMesActual();
-    mesSelector.addEventListener("change", suscribirCotizaciones);
+    mesSelector.addEventListener("change", () => {
+      if (filtroFechaDesde) filtroFechaDesde.value = "";
+      if (filtroFechaHasta) filtroFechaHasta.value = "";
+      suscribirCotizaciones();
+    });
   }
+  [filtroFechaDesde, filtroFechaHasta]
+    .filter(Boolean)
+    .forEach((filtro) => filtro.addEventListener("change", suscribirCotizaciones));
+  [filtroMoneda, filtroClienteCotizaciones]
+    .filter(Boolean)
+    .forEach((filtro) => filtro.addEventListener("change", pintarCotizaciones));
 
   if (buscarInput) {
     let timeoutId;
@@ -274,6 +308,62 @@ let cotizacionesMes = [];
       showToast("Error al eliminar la cotización", "error");
     }
   });
+
+  window.addEventListener("cambiarPagoCotizacion", async (e) => {
+    const { cotizacionId, pagada, checkbox } = e.detail;
+    try {
+      await actualizarPagoManual(cotizacionId, pagada);
+      showToast(pagada ? "Cotización marcada como pagada" : "Pago manual restablecido", "success");
+    } catch (error) {
+      checkbox.checked = !pagada;
+      console.error("Error al actualizar el estado de pago:", error);
+      showToast("No se pudo actualizar el estado de pago", "error");
+    }
+  });
+
+  async function cargarCotizacionesEliminadas() {
+    try {
+      cotizacionesEliminadas = await obtenerCotizacionesEliminadas();
+      pintarCotizacionesEliminadas();
+    } catch (error) {
+      console.error("Error al cargar cotizaciones eliminadas:", error);
+      showToast("No se pudieron cargar las cotizaciones eliminadas", "error");
+    }
+  }
+
+  function pintarCotizacionesEliminadas() {
+    const input = document.getElementById("buscarEliminadas");
+    const termino = input?.value?.trim().toLowerCase() || "";
+    const lista = termino
+      ? cotizacionesEliminadas.filter((cot) =>
+          (cot.clienteNombre || "").toLowerCase().includes(termino) ||
+          (cot.numeroFactura || "").toLowerCase().includes(termino))
+      : cotizacionesEliminadas;
+    renderizarCotizacionesEliminadas(lista, "tbodyCotizacionesEliminadas");
+  }
+
+  document.getElementById("buscarEliminadas")
+    ?.addEventListener("input", pintarCotizacionesEliminadas);
+  document.querySelector('.tab-btn[data-view="eliminadas"]')
+    ?.addEventListener("click", cargarCotizacionesEliminadas);
+
+  window.addEventListener("restaurarCotizacion", async (e) => {
+    const { cotizacionId, numeroFactura } = e.detail;
+    const ok = await mostrarConfirmacion({
+      titulo: "¿Restaurar cotización?",
+      mensaje: `La cotización ${numeroFactura} volverá a aparecer en cotizaciones y reportes.`,
+      textoBotonAceptar: "Restaurar",
+    });
+    if (!ok) return;
+    try {
+      await restaurarCotizacion(cotizacionId);
+      showToast("Cotización restaurada", "success");
+      await cargarCotizacionesEliminadas();
+    } catch (error) {
+      console.error("Error al restaurar cotización:", error);
+      showToast(error.message || "No se pudo restaurar la cotización", "error");
+    }
+  });
 })();
 
 /* ============================== REPORTES ============================== */
@@ -281,11 +371,13 @@ function configurarReportes() {
   const btnPDF = document.getElementById("btnExportarPDF");
   const filtroMes = document.getElementById("filtroMesReporte");
   const filtroCliente = document.getElementById("filtroClienteReporte");
+  const tipoReporte = document.getElementById("tipoReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
     const clienteId = filtroCliente?.value || "";
+    const tipo = tipoReporte?.value || "mensual";
     if (!contenedor) return;
 
     try {
@@ -303,18 +395,15 @@ function configurarReportes() {
         const ids = new Set(cotizaciones.map((c) => c.id));
         const abonos = abonosTodos.filter((a) => ids.has(a.cotizacionId));
 
-        contenedor.innerHTML = renderizarReporteClienteHTML(
-          nombreCliente,
-          cotizaciones,
-          abonos,
-        );
+        contenedor.innerHTML = tipo === "pagadas"
+          ? renderizarReportePagadasHTML(nombreCliente, cotizaciones.filter((c) => c.estatus === "Pagado"))
+          : renderizarReporteClienteHTML(nombreCliente, cotizaciones, abonos);
       } else {
         // CONTROL DE CREDITOS DEL MES
         const cotizaciones = await obtenerCotizacionesPorMes(mes);
-        contenedor.innerHTML = renderizarReporteMensualHTML(
-          getNombreMes(mes),
-          cotizaciones,
-        );
+        contenedor.innerHTML = tipo === "pagadas"
+          ? renderizarReportePagadasHTML(getNombreMes(mes), cotizaciones.filter((c) => c.estatus === "Pagado"))
+          : renderizarReporteMensualHTML(getNombreMes(mes), cotizaciones);
       }
     } catch (error) {
       console.error("Error al generar vista de reporte:", error);
@@ -327,6 +416,7 @@ function configurarReportes() {
     filtroMes.addEventListener("change", cargarReportes);
   }
   filtroCliente?.addEventListener("change", cargarReportes);
+  tipoReporte?.addEventListener("change", cargarReportes);
 
   // Exportar: se abre el diálogo de impresión -> "Guardar como PDF"
   btnPDF?.addEventListener("click", () => {

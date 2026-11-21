@@ -3,6 +3,7 @@ export function setupTabs() {
     const views = {
         cotizaciones: document.getElementById('view-cotizaciones'),
         clientes: document.getElementById('view-clientes'),
+        eliminadas: document.getElementById('view-eliminadas'),
         reportes: document.getElementById('view-reportes')
     };
     
