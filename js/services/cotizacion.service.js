@@ -238,6 +238,16 @@ export async function obtenerCotizacionesPorMes(mes) {
     }
 }
 
+export async function obtenerCotizacionesActivas() {
+    const snapshot = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where("activo", "==", true)
+    ));
+    const lista = snapshot.docs.map(procesarCotizacionDoc);
+    lista.sort((a, b) => createdAtMs(a) - createdAtMs(b));
+    return lista;
+}
+
 export async function obtenerCotizacionesPorCliente(clienteId) {
     try {
         const snapshot = await getDocs(query(

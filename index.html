@@ -341,6 +341,27 @@
                   class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 shadow-sm"
                   aria-label="Filtrar por mes"
                 />
+                <input
+                  type="date"
+                  id="filtroFechaDesdeReporte"
+                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
+                  aria-label="Fecha desde del reporte"
+                />
+                <input
+                  type="date"
+                  id="filtroFechaHastaReporte"
+                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
+                  aria-label="Fecha hasta del reporte"
+                />
+                <select
+                  id="filtroMonedaReporte"
+                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
+                  aria-label="Filtrar reporte por moneda"
+                >
+                  <option value="">Todas las monedas</option>
+                  <option value="USD">Monto en USD</option>
+                  <option value="Bs">Monto en Bs</option>
+                </select>
                 <select
                   id="filtroClienteReporte"
                   class="px-3 py-2 border border-gray-300 rounded-lg text-sm flex-1 min-w-[200px] focus:ring-2 focus:ring-blue-500 shadow-sm"
@@ -354,6 +375,9 @@
                   <i class="fas fa-file-pdf"></i> Imprimir / PDF
                 </button>
               </div>
+              <p class="text-xs text-gray-500 -mt-4 mb-4">
+                Al indicar un rango de fechas, este reemplaza el filtro por mes.
+              </p>
             </div>
             <div
               class="overflow-x-auto border border-gray-200 rounded-lg"

@@ -7,6 +7,7 @@ import {
   escucharCotizaciones,
   obtenerCotizacionesPorMes,
   obtenerCotizacionesPorCliente,
+  obtenerCotizacionesActivas,
   eliminarCotizacion,
   obtenerCotizacionesEliminadas,
   restaurarCotizacion,
@@ -370,40 +371,61 @@ let cotizacionesEliminadas = [];
 function configurarReportes() {
   const btnPDF = document.getElementById("btnExportarPDF");
   const filtroMes = document.getElementById("filtroMesReporte");
+  const filtroFechaDesde = document.getElementById("filtroFechaDesdeReporte");
+  const filtroFechaHasta = document.getElementById("filtroFechaHastaReporte");
+  const filtroMoneda = document.getElementById("filtroMonedaReporte");
   const filtroCliente = document.getElementById("filtroClienteReporte");
   const tipoReporte = document.getElementById("tipoReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
+    const desde = filtroFechaDesde?.value || "";
+    const hasta = filtroFechaHasta?.value || "";
+    const moneda = filtroMoneda?.value || "";
     const clienteId = filtroCliente?.value || "";
     const tipo = tipoReporte?.value || "mensual";
     if (!contenedor) return;
 
     try {
+      const cotizacionesBase = clienteId
+        ? await obtenerCotizacionesPorCliente(clienteId)
+        : (desde || hasta)
+          ? await obtenerCotizacionesActivas()
+          : await obtenerCotizacionesPorMes(mes);
+      const cotizaciones = cotizacionesBase.filter((cot) => {
+        const fecha = String(cot.fechaEmision || "");
+        return (!desde || fecha >= desde) &&
+          (!hasta || fecha <= hasta) &&
+          (!moneda || (cot.monedaOrigen || "USD") === moneda);
+      });
+      const referencia = (desde || hasta)
+        ? `Rango ${desde || "inicio"} al ${hasta || "fin"}`
+        : getNombreMes(mes);
+
       if (clienteId) {
-        // RESUMEN CLIENTE
         const clienteObj = clientesCache.find((c) => c.id === clienteId);
         const nombreCliente = clienteObj ? clienteObj.nombreEmpresa : "CLIENTE";
 
-        const [cotizaciones, abonosTodos] = await Promise.all([
-          obtenerCotizacionesPorCliente(clienteId),
-          obtenerAbonosPorCliente(clienteId),
-        ]);
-
-        // Solo abonos de cotizaciones que siguen activas
-        const ids = new Set(cotizaciones.map((c) => c.id));
-        const abonos = abonosTodos.filter((a) => ids.has(a.cotizacionId));
-
-        contenedor.innerHTML = tipo === "pagadas"
-          ? renderizarReportePagadasHTML(nombreCliente, cotizaciones.filter((c) => c.estatus === "Pagado"))
-          : renderizarReporteClienteHTML(nombreCliente, cotizaciones, abonos);
+        if (tipo === "pagadas") {
+          contenedor.innerHTML = renderizarReportePagadasHTML(
+            nombreCliente,
+            cotizaciones.filter((c) => c.estatus === "Pagado"),
+          );
+        } else {
+          const abonosTodos = await obtenerAbonosPorCliente(clienteId);
+          const ids = new Set(cotizaciones.map((c) => c.id));
+          const abonos = abonosTodos.filter((a) => ids.has(a.cotizacionId));
+          contenedor.innerHTML = renderizarReporteClienteHTML(
+            nombreCliente,
+            cotizaciones,
+            abonos,
+          );
+        }
       } else {
-        // CONTROL DE CREDITOS DEL MES
-        const cotizaciones = await obtenerCotizacionesPorMes(mes);
         contenedor.innerHTML = tipo === "pagadas"
-          ? renderizarReportePagadasHTML(getNombreMes(mes), cotizaciones.filter((c) => c.estatus === "Pagado"))
-          : renderizarReporteMensualHTML(getNombreMes(mes), cotizaciones);
+          ? renderizarReportePagadasHTML(referencia, cotizaciones.filter((c) => c.estatus === "Pagado"))
+          : renderizarReporteMensualHTML(referencia, cotizaciones);
       }
     } catch (error) {
       console.error("Error al generar vista de reporte:", error);
@@ -413,8 +435,15 @@ function configurarReportes() {
 
   if (filtroMes) {
     filtroMes.value = getMesActual();
-    filtroMes.addEventListener("change", cargarReportes);
+    filtroMes.addEventListener("change", () => {
+      if (filtroFechaDesde) filtroFechaDesde.value = "";
+      if (filtroFechaHasta) filtroFechaHasta.value = "";
+      cargarReportes();
+    });
   }
+  filtroFechaDesde?.addEventListener("change", cargarReportes);
+  filtroFechaHasta?.addEventListener("change", cargarReportes);
+  filtroMoneda?.addEventListener("change", cargarReportes);
   filtroCliente?.addEventListener("change", cargarReportes);
   tipoReporte?.addEventListener("change", cargarReportes);
 
