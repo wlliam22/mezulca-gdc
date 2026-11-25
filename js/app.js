@@ -377,6 +377,7 @@ function configurarReportes() {
   const filtroCliente = document.getElementById("filtroClienteReporte");
   const tipoReporte = document.getElementById("tipoReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
+  let reporteResumenCliente = false;
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
@@ -428,6 +429,7 @@ function configurarReportes() {
           ? renderizarReportePagadasHTML(referencia, cotizaciones.filter((c) => c.estatus === "Pagado"))
           : renderizarReporteMensualHTML(referencia, cotizaciones);
       }
+      reporteResumenCliente = Boolean(clienteId) && tipo !== "pagadas";
     } catch (error) {
       console.error("Error al generar vista de reporte:", error);
       showToast("Error al procesar el reporte", "error");
@@ -454,7 +456,15 @@ function configurarReportes() {
       showToast("No hay datos disponibles para exportar", "warning");
       return;
     }
-    window.print();
+    if (reporteResumenCliente) {
+      const estiloOrientacion = document.createElement("style");
+      estiloOrientacion.textContent = "@page { size: letter portrait; }";
+      document.head.appendChild(estiloOrientacion);
+      window.addEventListener("afterprint", () => estiloOrientacion.remove(), {
+        once: true,
+      });
+    }
+    window.print("");
   });
 
   // Anular abonos desde el reporte del cliente
