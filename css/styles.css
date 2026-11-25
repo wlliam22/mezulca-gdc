@@ -68,6 +68,10 @@ input[type="file"] {
         overflow: visible !important;
     }
 
+    #tablaReportesContainer tfoot {
+        display: table-row-group;
+    }
+
     @page {
         size: letter landscape;
         margin: 10mm;

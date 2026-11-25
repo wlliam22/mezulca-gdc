@@ -394,6 +394,7 @@ function configurarReportes() {
           ? await obtenerCotizacionesActivas()
           : await obtenerCotizacionesPorMes(mes);
       const cotizaciones = cotizacionesBase.filter((cot) => {
+        if (cot.activo === false) return false;
         const fecha = String(cot.fechaEmision || "");
         return (!desde || fecha >= desde) &&
           (!hasta || fecha <= hasta) &&
