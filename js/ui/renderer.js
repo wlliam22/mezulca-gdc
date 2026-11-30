@@ -3,7 +3,7 @@ import { formatUSD, formatBs, round2 } from '../utils/currencyUtils.js';
 import { escapeHTML as e } from '../utils/html.js';
 
 /* ============================ COTIZACIONES ============================ */
-export function renderizarCotizaciones(cotizaciones, containerId) {
+export function renderizarCotizaciones(cotizaciones, containerId, abonosCache = new Map()) {
     const tbody = document.getElementById(containerId);
     if (!tbody) return;
 
@@ -38,10 +38,18 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
 
         const obs = cot.observaciones
             ? `<i class="fas fa-comment-dots text-gray-400 ml-1" title="${e(cot.observaciones)}"></i>` : '';
+        const abonosCargados = abonosCache.has(cot.id);
 
         html += `
-            <tr class="hover:bg-gray-50 transition">
-                <td class="px-4 py-3 text-sm font-mono whitespace-nowrap">${e(cot.numeroFactura) || '-'}${obs}</td>
+            <tr class="hover:bg-gray-50 transition cursor-pointer" data-cotizacion-row>
+                <td class="px-4 py-3 text-sm font-mono whitespace-nowrap">
+                    <button type="button" class="btn-toggle-abonos inline-flex items-center gap-2 text-left hover:text-blue-700"
+                            aria-expanded="false" aria-controls="abonos-cot-${e(cot.id)}"
+                            data-cotizacion-id="${e(cot.id)}" data-loaded="${abonosCargados}">
+                        <i class="fas fa-chevron-right text-xs text-gray-400 transition-transform"></i>
+                        <span>${e(cot.numeroFactura) || '-'}</span>
+                    </button>${obs}
+                </td>
                 <td class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaEmision)}</td>
                 <td class="px-4 py-3 text-sm text-center">${cot.diasCredito || 5}</td>
                 <td class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaVencimiento)}</td>
@@ -83,11 +91,54 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
                     </div>
                 </td>
             </tr>
+            <tr class="hidden bg-gray-50">
+                <td colspan="11" class="px-6 py-4">
+                    <div id="abonos-cot-${e(cot.id)}" data-abonos-container class="rounded-lg border border-gray-200 bg-white p-3">
+                        ${abonosCargados
+                            ? renderizarAbonosCotizacionHTML(abonosCache.get(cot.id))
+                            : '<p class="text-sm text-gray-500">Cargando abonos...</p>'}
+                    </div>
+                </td>
+            </tr>
         `;
     });
 
     tbody.innerHTML = html;
     actualizarTotales({ totalBs, totalUSD, totalSaldo });
+
+    function alternarAbonos(btn) {
+        const expanded = btn.getAttribute('aria-expanded') !== 'true';
+        const detailRow = btn.closest('tr').nextElementSibling;
+        const icon = btn.querySelector('i');
+        btn.setAttribute('aria-expanded', String(expanded));
+        detailRow.classList.toggle('hidden', !expanded);
+        icon.classList.toggle('rotate-90', expanded);
+
+        if (expanded && btn.dataset.loaded !== 'true' && btn.dataset.loading !== 'true') {
+            const container = detailRow.querySelector('[data-abonos-container]');
+            window.dispatchEvent(new CustomEvent('cargarAbonosCotizacion', {
+                detail: {
+                    cotizacionId: btn.dataset.cotizacionId,
+                    button: btn,
+                    container
+                }
+            }));
+        }
+    }
+
+    tbody.querySelectorAll('.btn-toggle-abonos').forEach(btn => {
+        btn.addEventListener('click', function (event) {
+            event.stopPropagation();
+            alternarAbonos(this);
+        });
+    });
+
+    tbody.querySelectorAll('tr[data-cotizacion-row]').forEach(row => {
+        row.addEventListener('click', function (event) {
+            if (event.target.closest('button, input, label, a')) return;
+            alternarAbonos(this.querySelector('.btn-toggle-abonos'));
+        });
+    });
 
     tbody.querySelectorAll('.btn-abono').forEach(btn => {
         btn.addEventListener('click', function () {
@@ -123,6 +174,45 @@ export function renderizarCotizaciones(cotizaciones, containerId) {
             }));
         });
     });
+}
+
+export function renderizarAbonosCotizacionHTML(abonos = []) {
+    if (!abonos.length) {
+        return '<p class="text-sm text-gray-500">Esta cotización no tiene abonos registrados.</p>';
+    }
+
+    const filas = abonos.map(abono => {
+        const montoUSD = Number(abono.montoUSD ?? abono.montoAbonadoUSD) || 0;
+        const montoBs = Number(abono.montoBs) || 0;
+        const tasaBCV = Number(abono.tasaBCV) || 0;
+
+        return `
+            <tr class="border-t border-gray-100">
+                <td class="px-3 py-2">${formatFechaConAnio(abono.fechaAbono || abono.fecha)}</td>
+                <td class="px-3 py-2">${e(abono.metodoPago) || '-'}</td>
+                <td class="px-3 py-2 text-right whitespace-nowrap">${montoBs ? formatBs(montoBs) : '-'}</td>
+                <td class="px-3 py-2 text-right whitespace-nowrap">${tasaBCV ? formatBs(tasaBCV).replace('Bs ', '') : '-'}</td>
+                <td class="px-3 py-2 text-right font-medium whitespace-nowrap">${formatUSD(montoUSD)}</td>
+            </tr>
+        `;
+    }).join('');
+
+    return `
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-gray-700">
+                <thead class="bg-gray-50 text-gray-500 uppercase">
+                    <tr>
+                        <th class="px-3 py-2">Fecha</th>
+                        <th class="px-3 py-2">Método de pago</th>
+                        <th class="px-3 py-2 text-right">Monto Bs</th>
+                        <th class="px-3 py-2 text-right">Tasa BCV</th>
+                        <th class="px-3 py-2 text-right">Monto $</th>
+                    </tr>
+                </thead>
+                <tbody>${filas}</tbody>
+            </table>
+        </div>
+    `;
 }
 
 export function renderizarCotizacionesEliminadas(cotizaciones = [], containerId) {

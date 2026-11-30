@@ -11,6 +11,15 @@ import {
 import { round2 } from '../utils/currencyUtils.js';
 import { getHoy } from '../utils/dateUtils.js';
 
+function ordenarAbonos(abonos) {
+    const clave = (abono) => String(
+        abono.fechaAbono?.toDate
+            ? abono.fechaAbono.toDate().toISOString()
+            : (abono.fechaAbono || '')
+    );
+    return abonos.sort((a, b) => clave(a).localeCompare(clave(b)));
+}
+
 /**
  * Registra un abono. El monto SIEMPRE se aplica en USD.
  * Si el pago fue en Bs, se guarda además montoBs y la tasa usada (ya convertido a USD).
@@ -107,11 +116,22 @@ export async function obtenerAbonosPorCliente(clienteId) {
             .map(d => ({ id: d.id, ...d.data() }))
             .filter(a => a.activo !== false);
 
-        const clave = (a) => String(a.fechaAbono?.toDate ? a.fechaAbono.toDate().toISOString() : (a.fechaAbono || ''));
-        abonos.sort((a, b) => clave(a).localeCompare(clave(b)));
-        return abonos;
+        return ordenarAbonos(abonos);
     } catch (error) {
         console.error("Error al obtener abonos por cliente:", error);
         return [];
     }
+}
+
+export async function obtenerAbonosPorCotizacion(cotizacionId) {
+    const snapshot = await getDocs(query(
+        collection(db, 'abonos'),
+        where('cotizacionId', '==', cotizacionId)
+    ));
+
+    const abonos = snapshot.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(a => a.activo !== false);
+
+    return ordenarAbonos(abonos);
 }

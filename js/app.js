@@ -15,6 +15,7 @@ import {
 } from "./services/cotizacion.service.js";
 import {
   obtenerAbonosPorCliente,
+  obtenerAbonosPorCotizacion,
   anularAbono,
 } from "./services/abono.service.js";
 import { obtenerInfoTasaBCV } from "./services/bcv.service.js";
@@ -26,6 +27,7 @@ import {
   renderizarReporteMensualHTML,
   renderizarCotizacionesEliminadas,
   renderizarReportePagadasHTML,
+  renderizarAbonosCotizacionHTML,
 } from "./ui/renderer.js";
 import {
   configurarModales,
@@ -48,6 +50,7 @@ let unsubscribeCotizaciones = null;
 let clientesCache = [];
 let cotizacionesMes = [];
 let cotizacionesEliminadas = [];
+const abonosCotizacionCache = new Map();
 
 (async function init() {
   const user = await checkAuth();
@@ -209,9 +212,37 @@ let cotizacionesEliminadas = [];
         (!clienteId || cot.clienteId === clienteId);
     });
 
-    renderizarCotizaciones(lista, "tbodyCotizaciones");
+    renderizarCotizaciones(lista, "tbodyCotizaciones", abonosCotizacionCache);
     renderizarResumenDia(cotizacionesMes);
   }
+
+  window.addEventListener("cargarAbonosCotizacion", async (event) => {
+    const { cotizacionId, button, container } = event.detail;
+    if (!button || !container) return;
+
+    if (abonosCotizacionCache.has(cotizacionId)) {
+      container.innerHTML = renderizarAbonosCotizacionHTML(
+        abonosCotizacionCache.get(cotizacionId),
+      );
+      button.dataset.loaded = "true";
+      return;
+    }
+
+    button.dataset.loading = "true";
+    container.innerHTML = '<p class="text-sm text-gray-500">Cargando abonos...</p>';
+    try {
+      const abonos = await obtenerAbonosPorCotizacion(cotizacionId);
+      abonosCotizacionCache.set(cotizacionId, abonos);
+      container.innerHTML = renderizarAbonosCotizacionHTML(abonos);
+      button.dataset.loaded = "true";
+    } catch (error) {
+      console.error("Error al cargar abonos de la cotización:", error);
+      container.innerHTML = '<p class="text-sm text-red-600">No se pudieron cargar los abonos. Cierra y vuelve a abrir para reintentar.</p>';
+      showToast("No se pudieron cargar los abonos", "error");
+    } finally {
+      button.dataset.loading = "false";
+    }
+  });
 
   function suscribirCotizaciones() {
     if (unsubscribeCotizaciones) {
@@ -225,6 +256,7 @@ let cotizacionesEliminadas = [];
       ? ""
       : (mesSelector?.value || getMesActual());
     unsubscribeCotizaciones = escucharCotizaciones(mes, (cotizaciones) => {
+      abonosCotizacionCache.clear();
       cotizacionesMes = cotizaciones;
       pintarCotizaciones();
     });
@@ -266,7 +298,7 @@ let cotizacionesEliminadas = [];
   // Las cotizaciones y abonos se actualizan solos por onSnapshot; los clientes se recargan a mano
   configurarFormCliente(cargarClientes);
   configurarFormCotizacion();
-  configurarFormAbono();
+  configurarFormAbono(() => abonosCotizacionCache.clear());
 
   await cargarClientes();
   suscribirCotizaciones();
@@ -483,6 +515,7 @@ function configurarReportes() {
 
     try {
       await anularAbono(btn.dataset.abonoId);
+      abonosCotizacionCache.clear();
       showToast("Abono anulado", "success");
       await cargarReportes();
     } catch (error) {
