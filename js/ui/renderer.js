@@ -1,5 +1,5 @@
 import { formatFechaCorta, formatFechaConAnio, aFecha, getHoy } from '../utils/dateUtils.js';
-import { formatUSD, formatBs } from '../utils/currencyUtils.js';
+import { formatUSD, formatBs, round2 } from '../utils/currencyUtils.js';
 import { escapeHTML as e } from '../utils/html.js';
 
 /* ============================ COTIZACIONES ============================ */
@@ -254,15 +254,33 @@ export function renderizarClientes(clientes, containerId) {
 // Formato "RESUMEN CLIENTE 2026"
 export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], abonos = []) {
     const td = 'border: 1px solid #000; padding: 5px;';
-    let totalSubTotalUSD = 0;
-    let totalSubTotalBs = 0;
-    let totalAbonoUSD = 0;
-    let saldoPendiente = 0;
+    let totalBs = 0;
+    let totalUSD = 0;
+    let totalRestanteUSD = 0;
+    const abonosPorCotizacion = new Map();
+
+    abonos.forEach(abono => {
+        const cotizacionId = abono.cotizacionId;
+        const montoUSD = Number(abono.montoUSD ?? abono.montoAbonadoUSD) || 0;
+        abonosPorCotizacion.set(
+            cotizacionId,
+            round2((abonosPorCotizacion.get(cotizacionId) || 0) + montoUSD),
+        );
+    });
 
     const filasCotizaciones = cotizaciones.map((cot, index) => {
-        totalSubTotalUSD += (cot.montoDeudaUSD || 0);
-        totalSubTotalBs += (cot.montoDeudaBs || 0);
-        saldoPendiente += Number(cot.saldoPendiente) || 0;
+        const montoDeudaUSD = Number(cot.montoDeudaUSD) || 0;
+        const montoDeudaBs = Number(cot.montoDeudaBs) || 0;
+        const montoAbonadoUSD = abonosPorCotizacion.has(cot.id)
+            ? abonosPorCotizacion.get(cot.id)
+            : Number(cot.montoPagadoUSD) || 0;
+        const montoRestanteUSD = cot.estatus === 'Pagado'
+            ? 0
+            : Math.max(0, round2(montoDeudaUSD - montoAbonadoUSD));
+
+        totalBs = round2(totalBs + montoDeudaBs);
+        totalUSD = round2(totalUSD + montoDeudaUSD);
+        totalRestanteUSD = round2(totalRestanteUSD + montoRestanteUSD);
 
         const status = cot.estatus === 'Pagado' ? 'PAGADA'
                      : (cot.montoPagadoUSD || 0) > 0 ? 'ABONO'
@@ -275,27 +293,9 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                 <td style="${td} text-align: center;">${e(cot.observaciones) || '-'}</td>
                 <td style="${td} text-align: center;">${status}</td>
                 <td style="${td} text-align: center;">${formatFechaConAnio(cot.fechaEmision)}</td>
-                <td style="${td} text-align: right; white-space: nowrap;">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
-                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>
-            </tr>
-        `;
-    }).join('');
-
-    const filasAbonos = abonos.map(ab => {
-        const montoUSD = Number(ab.montoUSD ?? ab.montoAbonadoUSD ?? 0);
-        totalAbonoUSD += montoUSD;
-
-        return `
-            <tr>
-                <td style="${td} text-align: center;">${ab.tasaBCV ? formatBs(ab.tasaBCV).replace('Bs ', '') : '-'}</td>
-                <td style="${td} text-align: right; white-space: nowrap;">${ab.montoBs ? formatBs(ab.montoBs) : '-'}</td>
-                <td style="${td} text-align: center;">
-                    ABONO${ab.metodoPago ? ` (${e(ab.metodoPago)})` : ''}
-                    <button type="button" class="btn-anular-abono no-print" data-abono-id="${e(ab.id)}"
-                            title="Anular abono" style="margin-left: 6px; color: #dc2626; cursor: pointer; border: none; background: none;">✕</button>
-                </td>
-                <td style="${td} text-align: center;">${formatFechaConAnio(ab.fechaAbono || ab.fecha)}</td>
-                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(montoUSD)}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${montoDeudaBs ? formatBs(montoDeudaBs) : '-'}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(montoDeudaUSD)}</td>
+                <td style="${td} text-align: right; white-space: nowrap; font-weight: bold;">${formatUSD(montoRestanteUSD)}</td>
             </tr>
         `;
     }).join('');
@@ -304,10 +304,10 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
 
     return `
         <div style="font-family: Arial, sans-serif; color: #000; width: 100%; max-width: 900px; margin: 0 auto; padding: 10px;">
-            <table style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid #000;">
+            <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 10px; border: 1px solid #000;">
                 <thead>
                     <tr>
-                        <td colspan="7" style="${td} padding: 10px; background-color: #ffffff;">
+                        <td colspan="8" style="${td} padding: 10px; background-color: #ffffff;">
                             <div style="display: flex; justify-content: space-between; align-items: center;">
                                 <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase;">
                                     RESUMEN ${e(nombreCliente)} ${hoy.getFullYear()}
@@ -319,42 +319,27 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                         </td>
                     </tr>
                     <tr style="background-color: #f2f2f2; font-weight: bold; text-align: center;">
-                        <th style="${td} width: 50px;">ITEM</th>
-                        <th style="${td}">No COTIZACION</th>
-                        <th style="${td}">Observacion</th>
-                        <th style="${td}">STATUS</th>
-                        <th style="${td}">FECHA</th>
-                        <th style="${td} text-align: right;">MONTO Bs</th>
-                        <th style="${td} text-align: right;">MONTO $</th>
+                        <th style="${td} width: 5%;">ITEM</th>
+                        <th style="${td} width: 12%;">No. COTIZACION</th>
+                        <th style="${td} width: 17%;">OBSERVACION</th>
+                        <th style="${td} width: 9%;">ESTADO</th>
+                        <th style="${td} width: 11%;">FECHA</th>
+                        <th style="${td} width: 14%; text-align: right;">MONTO Bs</th>
+                        <th style="${td} width: 14%; text-align: right;">MONTO $</th>
+                        <th style="${td} width: 18%; text-align: right;">MONTO RESTANTE $</th>
                     </tr>
                 </thead>
                 <tbody>
-                    ${filasCotizaciones || `<tr><td colspan="7" style="${td} padding: 10px; text-align: center;">Sin registros de cotizaciones</td></tr>`}
+                    ${filasCotizaciones || `<tr><td colspan="8" style="${td} padding: 10px; text-align: center;">Sin registros de cotizaciones</td></tr>`}
                 </tbody>
-            </table>
-
-            <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; margin-top: -1px;">
-                <thead>
-                    <tr style="background-color: #f2f2f2; font-weight: bold;">
-                        <th style="${td} width: 20%; text-align: center;">DOLAR BCV DEL DIA</th>
-                        <th style="${td} width: 20%; text-align: center;">DEPOSITO (Bs)</th>
-                        <th style="${td} width: 40%; text-align: center;" colspan="2">Sub Total (Bs / Dolares)</th>
-                        <th style="${td} width: 20%; text-align: right; white-space: nowrap;">${formatBs(totalSubTotalBs)} / ${formatUSD(totalSubTotalUSD)}</th>
+                <tfoot>
+                    <tr style="font-weight: bold; background-color: #e6e6e6;">
+                        <td colspan="5" style="${td} text-align: right;">TOTALES:</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatBs(totalBs)}</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalUSD)}</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalRestanteUSD)}</td>
                     </tr>
-                </thead>
-                <tbody>
-                    ${filasAbonos}
-                    <tr>
-                        <td colspan="3" style="border: none;"></td>
-                        <td style="${td} font-weight: bold; text-align: right;">Total Abono</td>
-                        <td style="${td} font-weight: bold; text-align: right; white-space: nowrap;">${formatUSD(totalAbonoUSD)}</td>
-                    </tr>
-                    <tr>
-                        <td colspan="3" style="border: none;"></td>
-                        <td style="${td} font-weight: bold; text-align: right; background-color: #e6e6e6;">Saldo Pendiente</td>
-                        <td style="${td} font-weight: bold; text-align: right; background-color: #e6e6e6; white-space: nowrap;">${formatUSD(saldoPendiente)}</td>
-                    </tr>
-                </tbody>
+                </tfoot>
             </table>
         </div>
     `;
