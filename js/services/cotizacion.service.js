@@ -18,6 +18,25 @@ import { obtenerTasaBCV } from './bcv.service.js';
 const COLLECTION_NAME = "cotizaciones";
 export const DIAS_CREDITO = 5;
 
+function normalizarNumeroFactura(numeroFactura) {
+    return String(numeroFactura || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLocaleLowerCase('es');
+}
+
+async function existeNumeroFacturaActivo(numeroFactura) {
+    const numeroNormalizado = normalizarNumeroFactura(numeroFactura);
+    const snapshot = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where("activo", "==", true)
+    ));
+
+    return snapshot.docs.some(docSnap =>
+        normalizarNumeroFactura(docSnap.data().numeroFactura) === numeroNormalizado
+    );
+}
+
 export function calcularEstatus(cot) {
     if (cot.pagadaManual) return "Pagado";
     const saldo = round2((Number(cot.montoDeudaUSD) || 0) - (Number(cot.montoPagadoUSD) || 0));
@@ -87,13 +106,7 @@ export async function crearCotizacion(data) {
         throw new Error('Faltan datos obligatorios de la cotización');
     }
 
-    // Evitar duplicados de número de factura
-    const dup = await getDocs(query(
-        collection(db, COLLECTION_NAME),
-        where("activo", "==", true),
-        where("numeroFactura", "==", numeroFactura)
-    ));
-    if (!dup.empty) {
+    if (await existeNumeroFacturaActivo(numeroFactura)) {
         throw new Error(`Ya existe una cotización con el número ${numeroFactura}`);
     }
 
@@ -146,12 +159,7 @@ export async function restaurarCotizacion(cotizacionId) {
     }
 
     const numeroFactura = eliminada.data().numeroFactura;
-    const duplicadas = await getDocs(query(
-        collection(db, COLLECTION_NAME),
-        where("activo", "==", true),
-        where("numeroFactura", "==", numeroFactura)
-    ));
-    if (!duplicadas.empty) {
+    if (await existeNumeroFacturaActivo(numeroFactura)) {
         throw new Error(`Ya existe una cotización activa con el número ${numeroFactura}`);
     }
 
