@@ -1,4 +1,4 @@
-import { formatFechaCorta, aFecha, getHoy } from '../utils/dateUtils.js';
+import { formatFechaCorta, formatFechaConAnio, aFecha, getHoy } from '../utils/dateUtils.js';
 import { formatUSD, formatBs } from '../utils/currencyUtils.js';
 import { escapeHTML as e } from '../utils/html.js';
 
@@ -274,7 +274,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                 <td style="${td} font-family: monospace;">${e(cot.numeroFactura) || '-'}</td>
                 <td style="${td} text-align: center;">${e(cot.observaciones) || '-'}</td>
                 <td style="${td} text-align: center;">${status}</td>
-                <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td style="${td} text-align: center;">${formatFechaConAnio(cot.fechaEmision)}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>
             </tr>
@@ -294,7 +294,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                     <button type="button" class="btn-anular-abono no-print" data-abono-id="${e(ab.id)}"
                             title="Anular abono" style="margin-left: 6px; color: #dc2626; cursor: pointer; border: none; background: none;">✕</button>
                 </td>
-                <td style="${td} text-align: center;">${formatFechaCorta(ab.fechaAbono || ab.fecha)}</td>
+                <td style="${td} text-align: center;">${formatFechaConAnio(ab.fechaAbono || ab.fecha)}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(montoUSD)}</td>
             </tr>
         `;
@@ -333,13 +333,13 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                 </tbody>
             </table>
 
-            <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-top: -1px;">
+            <table style="width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; margin-top: -1px;">
                 <thead>
                     <tr style="background-color: #f2f2f2; font-weight: bold;">
-                        <th style="${td} text-align: center;">COTIZACION DOLAR BCV DEL DIA</th>
-                        <th style="${td} text-align: center;">DEPOSITO (Bs)</th>
-                        <th style="${td} text-align: center;" colspan="2">Sub Total (Bs / Dolares)</th>
-                        <th style="${td} text-align: right; white-space: nowrap;">${formatBs(totalSubTotalBs)} / ${formatUSD(totalSubTotalUSD)}</th>
+                        <th style="${td} width: 20%; text-align: center;">DOLAR BCV DEL DIA</th>
+                        <th style="${td} width: 20%; text-align: center;">DEPOSITO (Bs)</th>
+                        <th style="${td} width: 40%; text-align: center;" colspan="2">Sub Total (Bs / Dolares)</th>
+                        <th style="${td} width: 20%; text-align: right; white-space: nowrap;">${formatBs(totalSubTotalBs)} / ${formatUSD(totalSubTotalUSD)}</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -351,7 +351,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                     </tr>
                     <tr>
                         <td colspan="3" style="border: none;"></td>
-                        <td style="${td} font-weight: bold; text-align: right; background-color: #e6e6e6;">Total (Dolares)</td>
+                        <td style="${td} font-weight: bold; text-align: right; background-color: #e6e6e6;">Saldo Pendiente</td>
                         <td style="${td} font-weight: bold; text-align: right; background-color: #e6e6e6; white-space: nowrap;">${formatUSD(saldoPendiente)}</td>
                     </tr>
                 </tbody>
@@ -377,7 +377,7 @@ export function renderizarReporteMensualHTML(nombreMes, cotizaciones = []) {
         return `
             <tr>
                 <td style="${td} font-family: monospace;">${e(cot.numeroFactura) || '-'}</td>
-                <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td style="${td} text-align: center;">${formatFechaConAnio(cot.fechaEmision)}</td>
                 <td style="${td} text-align: center;">${cot.diasCredito || 5}</td>
                 <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaVencimiento)}</td>
                 <td style="${td}">${e(cot.clienteNombre) || '-'}</td>
@@ -441,7 +441,7 @@ export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
         return `
             <tr>
                 <td style="${td} font-family: monospace;">${e(cot.numeroFactura) || '-'}</td>
-                <td style="${td} text-align: center;">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td style="${td} text-align: center;">${formatFechaConAnio(cot.fechaEmision)}</td>
                 <td style="${td}">${e(cot.clienteNombre) || '-'}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatBs(cot.montoDeudaBs)}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>

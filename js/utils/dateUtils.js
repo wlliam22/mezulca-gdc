@@ -60,6 +60,12 @@ export function formatFechaCorta(valor) {
     return `${d.getDate()}-${MESES_CORTOS[d.getMonth()]}`;
 }
 
+export function formatFechaConAnio(valor) {
+    const d = aFecha(valor);
+    if (!d) return '-';
+    return `${d.getDate()}-${MESES_CORTOS[d.getMonth()]}-${d.getFullYear()}`;
+}
+
 // YYYY-MM-DD
 export function formatFechaCompleta(valor) {
     const d = aFecha(valor);
