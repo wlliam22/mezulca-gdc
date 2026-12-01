@@ -53,11 +53,11 @@ export function sumarDias(fechaStr, dias) {
     return aISODia(d);
 }
 
-// 8-abr
+// 8-abr-2026
 export function formatFechaCorta(valor) {
     const d = aFecha(valor);
     if (!d) return '-';
-    return `${d.getDate()}-${MESES_CORTOS[d.getMonth()]}`;
+    return `${d.getDate()}-${MESES_CORTOS[d.getMonth()]}-${d.getFullYear()}`;
 }
 
 export function formatFechaConAnio(valor) {

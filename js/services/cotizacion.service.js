@@ -231,19 +231,36 @@ export function escucharCotizaciones(mes, callback) {
 }
 
 export async function obtenerCotizacionesPorMes(mes) {
-    try {
-        const snapshot = await getDocs(query(
-            collection(db, COLLECTION_NAME),
-            where("activo", "==", true),
-            where("mesCorte", "==", mes)
-        ));
-        const lista = snapshot.docs.map(procesarCotizacionDoc);
-        lista.sort((a, b) => createdAtMs(a) - createdAtMs(b));
-        return lista;
-    } catch (error) {
-        console.error("Error al obtener cotizaciones por mes:", error);
-        return [];
-    }
+    const snapshot = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where("activo", "==", true)
+    ));
+    const lista = filtrarCotizacionesPorMes(snapshot.docs.map(procesarCotizacionDoc), mes);
+    lista.sort((a, b) => createdAtMs(a) - createdAtMs(b));
+    return lista;
+}
+
+export function filtrarCotizacionesPorMes(cotizaciones, mes) {
+    if (!mes) return cotizaciones;
+    const [year, month] = mes.split('-');
+    const mesesTexto = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+    const nombreMes = mesesTexto[parseInt(month, 10) - 1];
+
+    return cotizaciones.filter(c => {
+        const mc = String(c.mesCorte || '').toUpperCase();
+        if (mc === mes) return true;
+        if (mc === nombreMes) {
+            if (!c.createdAt) return true;
+            const d = c.createdAt.toDate ? c.createdAt.toDate() : new Date(c.createdAt);
+            return d.getFullYear() === Number(year) && d.getMonth() + 1 === Number(month);
+        }
+        if (mc.includes(nombreMes) && mc.includes(year)) return true;
+        if (!mc && c.createdAt) {
+            const d = c.createdAt.toDate ? c.createdAt.toDate() : new Date(c.createdAt);
+            return d.getFullYear() === Number(year) && d.getMonth() + 1 === Number(month);
+        }
+        return false;
+    });
 }
 
 export async function obtenerCotizacionesActivas() {

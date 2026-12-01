@@ -135,3 +135,24 @@ export async function obtenerAbonosPorCotizacion(cotizacionId) {
 
     return ordenarAbonos(abonos);
 }
+
+export async function obtenerAbonosPorCotizaciones(cotizacionIds) {
+    const ids = [...new Set(cotizacionIds)].filter(Boolean);
+    if (!ids.length) return [];
+
+    const lotes = [];
+    for (let i = 0; i < ids.length; i += 30) {
+        lotes.push(ids.slice(i, i + 30));
+    }
+
+    const snapshots = await Promise.all(lotes.map(lote => getDocs(query(
+        collection(db, 'abonos'),
+        where('cotizacionId', 'in', lote)
+    ))));
+
+    const abonos = snapshots.flatMap(snapshot => snapshot.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(a => a.activo !== false));
+
+    return ordenarAbonos(abonos);
+}

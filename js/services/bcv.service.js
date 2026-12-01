@@ -1,19 +1,5 @@
-import { aISODia } from '../utils/dateUtils.js';
-
-const CLAVE_CACHE = 'bcv_tasa_cache_v4';
-// La tasa se renueva a las 7:00 am y a las 4:00 pm (cuando el BCV publica la del día siguiente)
-const CORTES = [7, 16];
-
-function cicloActual() {
-    const ahora = new Date();
-    const h = ahora.getHours();
-    const corte = [...CORTES].reverse().find(c => h >= c);
-    if (corte === undefined) {
-        ahora.setDate(ahora.getDate() - 1);
-        return `${aISODia(ahora)}-${CORTES[CORTES.length - 1]}`;
-    }
-    return `${aISODia(ahora)}-${corte}`;
-}
+const CLAVE_CACHE = 'bcv_tasa_cache_v5';
+const DURACION_CACHE_MS = 30 * 60 * 1000;
 
 function leerCache() {
     try {
@@ -25,7 +11,7 @@ function leerCache() {
 
 function guardarCache(info) {
     try {
-        localStorage.setItem(CLAVE_CACHE, JSON.stringify({ ...info, ciclo: cicloActual() }));
+        localStorage.setItem(CLAVE_CACHE, JSON.stringify(info));
     } catch { /* sin storage, no pasa nada */ }
 }
 
@@ -95,7 +81,9 @@ async function consultarAPIs() {
 export async function obtenerInfoTasaBCV({ force = false } = {}) {
     const cache = leerCache();
 
-    if (!force && cache && cache.ciclo === cicloActual() && cache.tasa > 0) {
+    const consultadoAt = cache?.consultadoAt ? new Date(cache.consultadoAt).getTime() : 0;
+    if (!force && cache && cache.tasa > 0 &&
+        Number.isFinite(consultadoAt) && Date.now() - consultadoAt < DURACION_CACHE_MS) {
         return { ...cache, ok: true };
     }
 

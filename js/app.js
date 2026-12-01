@@ -8,14 +8,15 @@ import {
   obtenerCotizacionesPorMes,
   obtenerCotizacionesPorCliente,
   obtenerCotizacionesActivas,
+  filtrarCotizacionesPorMes,
   eliminarCotizacion,
   obtenerCotizacionesEliminadas,
   restaurarCotizacion,
   actualizarPagoManual,
 } from "./services/cotizacion.service.js";
 import {
-  obtenerAbonosPorCliente,
   obtenerAbonosPorCotizacion,
+  obtenerAbonosPorCotizaciones,
   anularAbono,
 } from "./services/abono.service.js";
 import { obtenerInfoTasaBCV } from "./services/bcv.service.js";
@@ -48,7 +49,7 @@ import { mostrarConfirmacion } from "./utils/dialog.js";
 
 let unsubscribeCotizaciones = null;
 let clientesCache = [];
-let cotizacionesMes = [];
+let cotizacionesActivas = [];
 let cotizacionesEliminadas = [];
 const abonosCotizacionCache = new Map();
 
@@ -158,7 +159,7 @@ const abonosCotizacionCache = new Map();
     .getElementById("btnActualizarTasa")
     ?.addEventListener("click", () => mostrarTasa(true));
 
-  // Si la pestaña queda abierta, se renueva sola en los cortes de las 7am y 4pm (revisa cada 30 min)
+  // Si la pestaña queda abierta, vuelve a consultar la tasa cada 30 minutos.
   setInterval(() => mostrarTasa(false), 30 * 60 * 1000);
 
   /* ---------- Clientes ---------- */
@@ -201,7 +202,13 @@ const abonosCotizacionCache = new Map();
     const hasta = filtroFechaHasta?.value || "";
     const moneda = filtroMoneda?.value || "";
     const clienteId = filtroClienteCotizaciones?.value || "";
-    const lista = cotizacionesMes.filter((cot) => {
+    const cotizacionesBase = (desde || hasta)
+      ? cotizacionesActivas
+      : filtrarCotizacionesPorMes(
+          cotizacionesActivas,
+          mesSelector?.value || getMesActual(),
+        );
+    const lista = cotizacionesBase.filter((cot) => {
       const fecha = String(cot.fechaEmision || "");
       return (!b ||
           (cot.clienteNombre || "").toLowerCase().includes(b) ||
@@ -213,7 +220,7 @@ const abonosCotizacionCache = new Map();
     });
 
     renderizarCotizaciones(lista, "tbodyCotizaciones", abonosCotizacionCache);
-    renderizarResumenDia(cotizacionesMes);
+    renderizarResumenDia(cotizacionesActivas);
   }
 
   window.addEventListener("cargarAbonosCotizacion", async (event) => {
@@ -252,12 +259,9 @@ const abonosCotizacionCache = new Map();
         console.warn(err);
       }
     }
-    const mes = (filtroFechaDesde?.value || filtroFechaHasta?.value)
-      ? ""
-      : (mesSelector?.value || getMesActual());
-    unsubscribeCotizaciones = escucharCotizaciones(mes, (cotizaciones) => {
+    unsubscribeCotizaciones = escucharCotizaciones("", (cotizaciones) => {
       abonosCotizacionCache.clear();
-      cotizacionesMes = cotizaciones;
+      cotizacionesActivas = cotizaciones;
       pintarCotizaciones();
     });
   }
@@ -267,12 +271,12 @@ const abonosCotizacionCache = new Map();
     mesSelector.addEventListener("change", () => {
       if (filtroFechaDesde) filtroFechaDesde.value = "";
       if (filtroFechaHasta) filtroFechaHasta.value = "";
-      suscribirCotizaciones();
+      pintarCotizaciones();
     });
   }
   [filtroFechaDesde, filtroFechaHasta]
     .filter(Boolean)
-    .forEach((filtro) => filtro.addEventListener("change", suscribirCotizaciones));
+    .forEach((filtro) => filtro.addEventListener("change", pintarCotizaciones));
   [filtroMoneda, filtroClienteCotizaciones]
     .filter(Boolean)
     .forEach((filtro) => filtro.addEventListener("change", pintarCotizaciones));
@@ -409,7 +413,6 @@ function configurarReportes() {
   const filtroCliente = document.getElementById("filtroClienteReporte");
   const tipoReporte = document.getElementById("tipoReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
-  let reporteResumenCliente = false;
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
@@ -447,21 +450,34 @@ function configurarReportes() {
             cotizaciones.filter((c) => c.estatus === "Pagado"),
           );
         } else {
-          const abonosTodos = await obtenerAbonosPorCliente(clienteId);
-          const ids = new Set(cotizaciones.map((c) => c.id));
-          const abonos = abonosTodos.filter((a) => ids.has(a.cotizacionId));
+          const cotizacionesPendientes = cotizaciones.filter((c) => c.estatus !== "Pagado");
+          const abonos = await obtenerAbonosPorCotizaciones(
+            cotizacionesPendientes.map((c) => c.id),
+          );
           contenedor.innerHTML = renderizarReporteClienteHTML(
             nombreCliente,
-            cotizaciones,
+            cotizacionesPendientes,
             abonos,
           );
         }
       } else {
-        contenedor.innerHTML = tipo === "pagadas"
-          ? renderizarReportePagadasHTML(referencia, cotizaciones.filter((c) => c.estatus === "Pagado"))
-          : renderizarReporteMensualHTML(referencia, cotizaciones);
+        if (tipo === "pagadas") {
+          contenedor.innerHTML = renderizarReportePagadasHTML(
+            referencia,
+            cotizaciones.filter((c) => c.estatus === "Pagado"),
+          );
+        } else {
+          const cotizacionesPendientes = cotizaciones.filter((c) => c.estatus !== "Pagado");
+          const abonos = await obtenerAbonosPorCotizaciones(
+            cotizacionesPendientes.map((c) => c.id),
+          );
+          contenedor.innerHTML = renderizarReporteMensualHTML(
+            referencia,
+            cotizacionesPendientes,
+            abonos,
+          );
+        }
       }
-      reporteResumenCliente = Boolean(clienteId) && tipo !== "pagadas";
     } catch (error) {
       console.error("Error al generar vista de reporte:", error);
       showToast("Error al procesar el reporte", "error");
@@ -488,15 +504,7 @@ function configurarReportes() {
       showToast("No hay datos disponibles para exportar", "warning");
       return;
     }
-    if (reporteResumenCliente) {
-      const estiloOrientacion = document.createElement("style");
-      estiloOrientacion.textContent = "@page { size: letter portrait; }";
-      document.head.appendChild(estiloOrientacion);
-      window.addEventListener("afterprint", () => estiloOrientacion.remove(), {
-        once: true,
-      });
-    }
-    window.print("");
+    window.print();
   });
 
   // Anular abonos desde el reporte del cliente

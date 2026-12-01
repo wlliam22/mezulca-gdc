@@ -1,6 +1,8 @@
 /**
  * Servicio para generación de reportes en PDF usando jsPDF y AutoTable
  */
+import { formatFechaConAnio } from '../utils/dateUtils.js';
+
 export function generarReportePDF(cotizaciones = [], filtros = {}) {
     if (!window.jspdf) {
         console.error("La librería jsPDF no está cargada.");
@@ -17,7 +19,7 @@ export function generarReportePDF(cotizaciones = [], filtros = {}) {
 
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Fecha de Emisión: ${new Date().toLocaleDateString('es-VE')}`, 14, 22);
+    doc.text(`Fecha de Emisión: ${formatFechaConAnio(new Date())}`, 14, 22);
     
     if (filtros.mes) doc.text(`Mes de Corte: ${filtros.mes}`, 14, 27);
     if (filtros.clienteNombre && filtros.clienteNombre !== 'Todos') {
@@ -30,8 +32,8 @@ export function generarReportePDF(cotizaciones = [], filtros = {}) {
         return [
             c.numeroFactura || 'N/A',
             c.clienteNombre || 'Sin Nombre',
-            c.fechaEmision ? new Date(c.fechaEmision).toLocaleDateString('es-VE') : '-',
-            c.fechaVencimiento ? new Date(c.fechaVencimiento).toLocaleDateString('es-VE') : '-',
+            formatFechaConAnio(c.fechaEmision),
+            formatFechaConAnio(c.fechaVencimiento),
             `$${(c.montoDeudaUSD || 0).toFixed(2)}`,
             `$${(c.montoPagadoUSD || 0).toFixed(2)}`,
             `$${saldo.toFixed(2)}`,
