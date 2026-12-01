@@ -342,28 +342,51 @@ export function renderizarClientes(clientes, containerId) {
 
 /* ========================= REPORTE POR CLIENTE ========================= */
 // Formato "RESUMEN CLIENTE 2026"
+function agruparAbonosPorCotizacion(abonos) {
+    const abonosPorCotizacion = new Map();
+    abonos.forEach(abono => {
+        const abonosCotizacion = abonosPorCotizacion.get(abono.cotizacionId) || [];
+        abonosCotizacion.push(abono);
+        abonosPorCotizacion.set(abono.cotizacionId, abonosCotizacion);
+    });
+    return abonosPorCotizacion;
+}
+
+function sumarAbonosUSD(abonos) {
+    return round2(abonos.reduce(
+        (total, abono) => total + (Number(abono.montoUSD ?? abono.montoAbonadoUSD) || 0),
+        0,
+    ));
+}
+
+function renderizarFilaDetalleAbonos(cotizacion, abonos, colspan, td) {
+    if (!abonos.length) return '';
+    return `
+        <tr style="page-break-inside: avoid; background:#f8fafc;">
+            <td colspan="${colspan}" style="${td} padding:10px 14px;">
+                <div style="font-weight:700; color:#1e3a8a; margin-bottom:6px;">
+                    Abonos de la cotización ${e(cotizacion.numeroFactura) || '-'}
+                </div>
+                ${renderizarAbonosCotizacionHTML(abonos)}
+            </td>
+        </tr>
+    `;
+}
+
 export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], abonos = []) {
     const td = 'border: 1px solid #d1d5db; padding: 7px;';
     let totalBs = 0;
     let totalUSD = 0;
     let totalAbonadoUSD = 0;
     let totalRestanteUSD = 0;
-    const abonosPorCotizacion = new Map();
-
-    abonos.forEach(abono => {
-        const cotizacionId = abono.cotizacionId;
-        const montoUSD = Number(abono.montoUSD ?? abono.montoAbonadoUSD) || 0;
-        abonosPorCotizacion.set(
-            cotizacionId,
-            round2((abonosPorCotizacion.get(cotizacionId) || 0) + montoUSD),
-        );
-    });
+    const abonosPorCotizacion = agruparAbonosPorCotizacion(abonos);
 
     const filasCotizaciones = cotizaciones.map((cot, index) => {
         const montoDeudaUSD = Number(cot.montoDeudaUSD) || 0;
         const montoDeudaBs = Number(cot.montoDeudaBs) || 0;
-        const montoAbonadoUSD = abonosPorCotizacion.has(cot.id)
-            ? abonosPorCotizacion.get(cot.id)
+        const abonosCotizacion = abonosPorCotizacion.get(cot.id) || [];
+        const montoAbonadoUSD = abonosCotizacion.length
+            ? sumarAbonosUSD(abonosCotizacion)
             : Number(cot.montoPagadoUSD) || 0;
         const montoRestanteUSD = Math.max(0, round2(montoDeudaUSD - montoAbonadoUSD));
 
@@ -388,6 +411,7 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
                 <td style="${td} text-align: right; white-space: nowrap; color: #047857;">${formatUSD(montoAbonadoUSD)}</td>
                 <td style="${td} text-align: right; white-space: nowrap; font-weight: bold;">${formatUSD(montoRestanteUSD)}</td>
             </tr>
+            ${renderizarFilaDetalleAbonos(cot, abonosCotizacion, 9, td)}
         `;
     }).join('');
 
@@ -443,19 +467,13 @@ export function renderizarReporteClienteHTML(nombreCliente, cotizaciones = [], a
 export function renderizarReporteMensualHTML(nombreMes, cotizaciones = [], abonos = []) {
     const td = 'border: 1px solid #d1d5db; padding: 7px;';
     let totalBs = 0, totalUSD = 0, totalAbonado = 0, totalSaldo = 0;
-    const abonosPorCotizacion = new Map();
-    abonos.forEach(abono => {
-        const montoUSD = Number(abono.montoUSD ?? abono.montoAbonadoUSD) || 0;
-        abonosPorCotizacion.set(
-            abono.cotizacionId,
-            round2((abonosPorCotizacion.get(abono.cotizacionId) || 0) + montoUSD),
-        );
-    });
+    const abonosPorCotizacion = agruparAbonosPorCotizacion(abonos);
 
     const filas = cotizaciones.map(cot => {
         const deudaUSD = Number(cot.montoDeudaUSD) || 0;
-        const abonado = abonosPorCotizacion.has(cot.id)
-            ? abonosPorCotizacion.get(cot.id)
+        const abonosCotizacion = abonosPorCotizacion.get(cot.id) || [];
+        const abonado = abonosCotizacion.length
+            ? sumarAbonosUSD(abonosCotizacion)
             : Number(cot.montoPagadoUSD) || 0;
         const saldo = Math.max(0, round2(deudaUSD - abonado));
         totalBs = round2(totalBs + (Number(cot.montoDeudaBs) || 0));
@@ -479,6 +497,7 @@ export function renderizarReporteMensualHTML(nombreMes, cotizaciones = [], abono
                 <td style="${td} text-align: center;">${cot.diasVencidos > 0 ? `-${cot.diasVencidos}` : '-'}</td>
                 <td style="${td} text-align: center;">${situacion}</td>
             </tr>
+            ${renderizarFilaDetalleAbonos(cot, abonosCotizacion, 11, td)}
         `;
     }).join('');
 
