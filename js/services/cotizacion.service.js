@@ -1,19 +1,23 @@
 import { db } from '../config/firebase-config.js';
 import {
     collection,
-    addDoc,
     getDocs,
     getDoc,
     query,
     where,
     onSnapshot,
     doc,
-    updateDoc,
-    serverTimestamp
+    serverTimestamp,
+    runTransaction,
+    writeBatch
 } from 'firebase/firestore';
 import { calcularDiasVencidos, getHoy, getMesActual, sumarDias } from '../utils/dateUtils.js';
 import { round2 } from '../utils/currencyUtils.js';
 import { obtenerTasaBCV } from './bcv.service.js';
+import {
+    registrarAuditoriaEnBatch,
+    registrarAuditoriaEnTransaccion
+} from './audit.service.js';
 
 const COLLECTION_NAME = "cotizaciones";
 export const DIAS_CREDITO = 5;
@@ -119,7 +123,8 @@ export async function crearCotizacion(data) {
         : montoUSDIngresado;
     const montoBs = montoBsManual > 0 ? round2(montoBsManual) : round2(montoUSD * tasa);
 
-    const docRef = await addDoc(collection(db, COLLECTION_NAME), {
+    const docRef = doc(collection(db, COLLECTION_NAME));
+    const cotizacion = {
         numeroFactura,
         clienteId: data.clienteId,
         clienteNombre: data.clienteNombre,
@@ -137,35 +142,233 @@ export async function crearCotizacion(data) {
         mesCorte: getMesActual(),
         activo: true,
         createdAt: serverTimestamp()
+    };
+    const batch = writeBatch(db);
+    batch.set(docRef, cotizacion);
+    registrarAuditoriaEnBatch(batch, {
+        accion: 'crear',
+        entidad: 'cotizacion',
+        entidadId: docRef.id,
+        descripcion: `Creó la cotización ${numeroFactura}`,
+        cambios: {
+            nuevo: {
+                clienteNombre: data.clienteNombre,
+                fechaEmision: data.fechaEmision,
+                montoDeudaUSD: montoUSD,
+                montoDeudaBs: montoBs,
+                monedaOrigen,
+                observaciones: cotizacion.observaciones
+            }
+        }
     });
+    await batch.commit();
 
     return { id: docRef.id, success: true };
 }
 
-// Eliminación lógica (no se editan, solo se crean o eliminan)
+export async function actualizarCotizacion(cotizacionId, data) {
+    const numeroFactura = (data.numeroFactura || '').trim();
+    const fechaEmision = data.fechaEmision || '';
+    const monedaOrigen = data.monedaOrigen === 'Bs' ? 'Bs' : 'USD';
+    const montoUSDIngresado = round2(data.montoDeudaUSD);
+    const montoBsManual = Number(data.montoDeudaBs) || 0;
+    if (!numeroFactura || !fechaEmision) {
+        throw new Error('Faltan datos obligatorios de la cotización');
+    }
+
+    const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
+    const [cotizacionInicial, activasSnap, abonosSnap] = await Promise.all([
+        getDoc(cotRef),
+        getDocs(query(
+            collection(db, COLLECTION_NAME),
+            where('activo', '==', true)
+        )),
+        getDocs(query(
+            collection(db, 'abonos'),
+            where('cotizacionId', '==', cotizacionId)
+        ))
+    ]);
+    if (!cotizacionInicial.exists() || cotizacionInicial.data().activo === false) {
+        throw new Error('La cotización no existe o está eliminada');
+    }
+    const datosIniciales = cotizacionInicial.data();
+    const tieneAbonosIniciales = abonosSnap.docs.some(d => d.data().activo !== false) ||
+        (Number(datosIniciales.montoPagadoUSD) || 0) > 0;
+    const clienteId = data.clienteId || datosIniciales.clienteId || '';
+    if (!clienteId) throw new Error('Selecciona un cliente para la cotización');
+    const duplicada = activasSnap.docs.some(d =>
+        d.id !== cotizacionId &&
+        normalizarNumeroFactura(d.data().numeroFactura) === normalizarNumeroFactura(numeroFactura)
+    );
+    if (duplicada) throw new Error(`Ya existe una cotización con el número ${numeroFactura}`);
+
+    const cambiosFinancierosSolicitados = (
+        clienteId !== datosIniciales.clienteId ||
+        fechaEmision !== datosIniciales.fechaEmision ||
+        monedaOrigen !== (datosIniciales.monedaOrigen || 'USD') ||
+        Math.abs(montoUSDIngresado - (Number(datosIniciales.montoDeudaUSD) || 0)) >= 0.01 ||
+        Math.abs(montoBsManual - (Number(datosIniciales.montoDeudaBs) || 0)) >= 0.01
+    );
+    if (tieneAbonosIniciales && cambiosFinancierosSolicitados) {
+        throw new Error('Esta cotización tiene abonos: no puedes cambiar el cliente, la fecha ni los montos.');
+    }
+
+    const cambioUSD = Math.abs(montoUSDIngresado - (Number(datosIniciales.montoDeudaUSD) || 0)) >= 0.01;
+    const cambioBs = Math.abs(montoBsManual - (Number(datosIniciales.montoDeudaBs) || 0)) >= 0.01;
+    const cambioMoneda = monedaOrigen !== (datosIniciales.monedaOrigen || 'USD');
+    let tasa = Number(datosIniciales.tasaBCV) || 0;
+    let montoUSD = Number(datosIniciales.montoDeudaUSD) || 0;
+    let montoBs = Number(datosIniciales.montoDeudaBs) || 0;
+
+    if (!tieneAbonosIniciales && cambiosFinancierosSolicitados) {
+        const montoValido = monedaOrigen === 'Bs' ? montoBsManual > 0 : montoUSDIngresado > 0;
+        if (!montoValido) throw new Error('El monto de la cotización debe ser mayor a cero');
+
+        const requiereTasa = monedaOrigen === 'Bs' && (cambioBs || cambioMoneda) ||
+            monedaOrigen === 'USD' && cambioUSD && !cambioBs;
+        if (requiereTasa) {
+            tasa = await obtenerTasaBCV();
+            if (!(tasa > 0)) {
+                throw new Error('No se pudo obtener la tasa BCV para actualizar la cotización');
+            }
+        }
+
+        if (monedaOrigen === 'Bs') {
+            montoBs = round2(montoBsManual);
+            montoUSD = cambioBs || cambioMoneda
+                ? round2(montoBs / tasa)
+                : montoUSDIngresado;
+        } else {
+            montoUSD = montoUSDIngresado;
+            montoBs = cambioBs
+                ? round2(montoBsManual)
+                : cambioUSD
+                    ? round2(montoUSD * tasa)
+                    : Number(datosIniciales.montoDeudaBs) || 0;
+        }
+    }
+
+    await runTransaction(db, async transaction => {
+        const cotSnap = await transaction.get(cotRef);
+        if (!cotSnap.exists() || cotSnap.data().activo === false) {
+            throw new Error('La cotización no existe o está eliminada');
+        }
+        const anterior = cotSnap.data();
+
+        const tieneAbonos = tieneAbonosIniciales ||
+            (Number(anterior.montoPagadoUSD) || 0) > (Number(datosIniciales.montoPagadoUSD) || 0);
+        const cambioBloqueado = (
+            cambiosFinancierosSolicitados &&
+            (
+                clienteId !== anterior.clienteId ||
+                fechaEmision !== anterior.fechaEmision ||
+                monedaOrigen !== (anterior.monedaOrigen || 'USD') ||
+                Math.abs(montoUSDIngresado - (Number(anterior.montoDeudaUSD) || 0)) >= 0.01 ||
+                Math.abs(montoBsManual - (Number(anterior.montoDeudaBs) || 0)) >= 0.01
+            )
+        );
+        if (tieneAbonos && cambioBloqueado) {
+            throw new Error('Esta cotización tiene abonos: no puedes cambiar el cliente, la fecha ni los montos.');
+        }
+
+        const cambios = {
+            numeroFactura,
+            observaciones: (data.observaciones || '').trim(),
+            updatedAt: serverTimestamp()
+        };
+        if (!tieneAbonos) {
+            Object.assign(cambios, {
+                clienteId,
+                clienteNombre: data.clienteNombre,
+                fechaEmision,
+                fechaVencimiento: sumarDias(fechaEmision, DIAS_CREDITO),
+                montoDeudaUSD: montoUSD,
+                montoDeudaBs: montoBs,
+                monedaOrigen,
+                tasaBCV: tasa || Number(anterior.tasaBCV) || 0
+            });
+        }
+        transaction.update(cotRef, cambios);
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: 'editar',
+            entidad: 'cotizacion',
+            entidadId: cotizacionId,
+            descripcion: `Editó la cotización ${numeroFactura}`,
+            cambios: {
+                anterior: {
+                    numeroFactura: anterior.numeroFactura || '',
+                    clienteId: anterior.clienteId || '',
+                    clienteNombre: anterior.clienteNombre || '',
+                    fechaEmision: anterior.fechaEmision || '',
+                    montoDeudaUSD: Number(anterior.montoDeudaUSD) || 0,
+                    montoDeudaBs: Number(anterior.montoDeudaBs) || 0,
+                    observaciones: anterior.observaciones || ''
+                },
+                nuevo: {
+                    numeroFactura,
+                    clienteId: tieneAbonos ? anterior.clienteId : clienteId,
+                    clienteNombre: tieneAbonos ? anterior.clienteNombre : data.clienteNombre,
+                    fechaEmision: tieneAbonos ? anterior.fechaEmision : fechaEmision,
+                    montoDeudaUSD: tieneAbonos ? Number(anterior.montoDeudaUSD) || 0 : montoUSD,
+                    montoDeudaBs: tieneAbonos ? Number(anterior.montoDeudaBs) || 0 : montoBs,
+                    observaciones: cambios.observaciones
+                }
+            }
+        });
+    });
+
+    return { success: true };
+}
+
+// Las eliminaciones son lógicas; las ediciones validan pagos existentes.
 export async function eliminarCotizacion(cotizacionId) {
-    await updateDoc(doc(db, COLLECTION_NAME, cotizacionId), {
-        activo: false,
-        eliminadoAt: serverTimestamp()
+    const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
+    await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(cotRef);
+        if (!snapshot.exists() || snapshot.data().activo === false) {
+            throw new Error('La cotización no existe o ya fue eliminada');
+        }
+        transaction.update(cotRef, {
+            activo: false,
+            eliminadoAt: serverTimestamp()
+        });
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: 'eliminar',
+            entidad: 'cotizacion',
+            entidadId: cotizacionId,
+            descripcion: `Eliminó la cotización ${snapshot.data().numeroFactura || ''}`
+        });
     });
     return { success: true };
 }
 
 export async function restaurarCotizacion(cotizacionId) {
     const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
-    const eliminada = await getDoc(cotRef);
-    if (!eliminada.exists() || eliminada.data().activo !== false) {
-        throw new Error('La cotización eliminada no existe');
-    }
+    const activas = await getDocs(query(
+        collection(db, COLLECTION_NAME),
+        where('activo', '==', true)
+    ));
+    await runTransaction(db, async transaction => {
+        const eliminada = await transaction.get(cotRef);
+        if (!eliminada.exists() || eliminada.data().activo !== false) {
+            throw new Error('La cotización eliminada no existe');
+        }
+        const numeroFactura = eliminada.data().numeroFactura;
+        const duplicada = activas.docs.some(d =>
+            normalizarNumeroFactura(d.data().numeroFactura) === normalizarNumeroFactura(numeroFactura)
+        );
+        if (duplicada) throw new Error(`Ya existe una cotización activa con el número ${numeroFactura}`);
 
-    const numeroFactura = eliminada.data().numeroFactura;
-    if (await existeNumeroFacturaActivo(numeroFactura)) {
-        throw new Error(`Ya existe una cotización activa con el número ${numeroFactura}`);
-    }
-
-    await updateDoc(cotRef, {
-        activo: true,
-        restauradoAt: serverTimestamp()
+        transaction.update(cotRef, {
+            activo: true,
+            restauradoAt: serverTimestamp()
+        });
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: 'restaurar',
+            entidad: 'cotizacion',
+            entidadId: cotizacionId,
+            descripcion: `Restauró la cotización ${numeroFactura || ''}`
+        });
     });
     return { success: true };
 }
@@ -182,9 +385,21 @@ export async function obtenerCotizacionesEliminadas() {
 
 export async function actualizarPagoManual(cotizacionId, pagada) {
     const cotRef = doc(db, COLLECTION_NAME, cotizacionId);
-    await updateDoc(cotRef, {
-        pagadaManual: Boolean(pagada),
-        updatedAt: serverTimestamp()
+    await runTransaction(db, async transaction => {
+        const snapshot = await transaction.get(cotRef);
+        if (!snapshot.exists() || snapshot.data().activo === false) {
+            throw new Error('La cotización no existe o está eliminada');
+        }
+        transaction.update(cotRef, {
+            pagadaManual: Boolean(pagada),
+            updatedAt: serverTimestamp()
+        });
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: pagada ? 'marcar_pagada' : 'reabrir_pago',
+            entidad: 'cotizacion',
+            entidadId: cotizacionId,
+            descripcion: `${pagada ? 'Marcó como pagada' : 'Restableció el saldo de'} la cotización ${snapshot.data().numeroFactura || ''}`
+        });
     });
     return { success: true };
 }

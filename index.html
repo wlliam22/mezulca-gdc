@@ -6,6 +6,7 @@
     <title>Control de Créditos - MezulcaGDC</title>
 
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css"
@@ -16,10 +17,10 @@
     <div id="app" class="min-h-screen flex flex-col">
       <!-- Header -->
       <header
-        class="bg-white shadow-sm sticky top-0 z-40 border-b border-gray-100"
+        class="app-header bg-white shadow-sm sticky top-0 z-40 border-b border-gray-100"
       >
         <div
-          class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center"
+          class="app-header-content max-w-7xl mx-auto px-4 py-3 flex justify-between items-center"
         >
           <div class="flex items-center gap-3">
             <div
@@ -56,9 +57,9 @@
       </header>
 
       <!-- Tabs -->
-      <nav class="bg-white border-b border-gray-200 sticky top-[65px] z-30">
+      <nav class="app-nav bg-white border-b border-gray-200 sticky top-[65px] z-30" aria-label="Navegación principal">
         <div class="max-w-7xl mx-auto px-4">
-          <div class="flex space-x-6">
+          <div class="app-tabs flex space-x-6" role="tablist">
             <button
               class="tab-btn active py-3 px-1 border-b-2 border-blue-600 text-blue-600 font-medium text-sm focus:outline-none transition-colors cursor-pointer"
               data-view="cotizaciones"
@@ -83,6 +84,12 @@
             >
               <i class="fas fa-chart-bar mr-2"></i>Reportes
             </button>
+            <button
+              class="tab-btn py-3 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm focus:outline-none transition-colors cursor-pointer"
+              data-view="auditoria"
+            >
+              <i class="fas fa-clipboard-list mr-2"></i>Historial
+            </button>
           </div>
         </div>
       </nav>
@@ -90,7 +97,7 @@
       <main class="max-w-7xl mx-auto px-4 py-6 flex-1 w-full">
         <!-- ==================== COTIZACIONES ==================== -->
         <section id="view-cotizaciones" class="view-section">
-          <div class="flex flex-wrap justify-between items-center gap-4 mb-4">
+          <div class="cotizaciones-toolbar flex flex-wrap justify-between items-center gap-4 mb-4">
             <div class="flex items-center gap-3 flex-wrap">
               <input
                 type="month"
@@ -128,21 +135,29 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap gap-3 mb-4">
-            <input id="filtroFechaDesde" type="date" aria-label="Fecha desde"
-              class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
-            <input id="filtroFechaHasta" type="date" aria-label="Fecha hasta"
-              class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
-            <select id="filtroMoneda" aria-label="Filtrar por moneda"
-              class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm">
-              <option value="">Todas las monedas</option>
-              <option value="USD">Monto en USD</option>
-              <option value="Bs">Monto en Bs</option>
-            </select>
-            <select id="filtroClienteCotizaciones" aria-label="Filtrar por cliente"
-              class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm">
-              <option value="">Todos los clientes</option>
-            </select>
+          <div class="cotizaciones-filters flex flex-wrap gap-3 mb-4">
+            <label class="filter-field" for="filtroFechaDesde"><span>Desde</span>
+              <input id="filtroFechaDesde" type="date" aria-label="Fecha desde"
+                class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
+            </label>
+            <label class="filter-field" for="filtroFechaHasta"><span>Hasta</span>
+              <input id="filtroFechaHasta" type="date" aria-label="Fecha hasta"
+                class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" />
+            </label>
+            <label class="filter-field" for="filtroMoneda"><span>Moneda</span>
+              <select id="filtroMoneda" aria-label="Filtrar por moneda"
+                class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm">
+                <option value="">Todas las monedas</option>
+                <option value="USD">Monto en USD</option>
+                <option value="Bs">Monto en Bs</option>
+              </select>
+            </label>
+            <label class="filter-field" for="filtroClienteCotizaciones"><span>Cliente</span>
+              <select id="filtroClienteCotizaciones" aria-label="Filtrar por cliente"
+                class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm">
+                <option value="">Todos los clientes</option>
+              </select>
+            </label>
           </div>
 
           <!-- Consolidado del día -->
@@ -331,49 +346,51 @@
                 Con cliente: <b>Resumen del cliente</b>.
                 Los controles excluyen las cotizaciones pagadas e indican abonos y saldo pendiente.
               </p>
-              <div class="flex flex-wrap gap-4 mb-6">
-                <select id="tipoReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Tipo de reporte">
-                  <option value="mensual">Control de créditos</option>
-                  <option value="pagadas">Cotizaciones pagadas</option>
-                </select>
-                <input
-                  type="month"
-                  id="filtroMesReporte"
-                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 shadow-sm"
-                  aria-label="Filtrar por mes"
-                />
-                <input
-                  type="date"
-                  id="filtroFechaDesdeReporte"
-                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
-                  aria-label="Fecha desde del reporte"
-                />
-                <input
-                  type="date"
-                  id="filtroFechaHastaReporte"
-                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
-                  aria-label="Fecha hasta del reporte"
-                />
-                <select
-                  id="filtroMonedaReporte"
-                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm"
-                  aria-label="Filtrar reporte por moneda"
-                >
-                  <option value="">Todas las monedas</option>
-                  <option value="USD">Monto en USD</option>
-                  <option value="Bs">Monto en Bs</option>
-                </select>
-                <select
-                  id="filtroClienteReporte"
-                  class="px-3 py-2 border border-gray-300 rounded-lg text-sm flex-1 min-w-[200px] focus:ring-2 focus:ring-blue-500 shadow-sm"
-                >
-                  <option value="">Todos los clientes</option>
-                </select>
+              <div class="report-filters flex flex-wrap gap-4 mb-6">
+                <label class="filter-field" for="tipoReporte"><span>Reporte</span>
+                  <select id="tipoReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Tipo de reporte">
+                    <option value="mensual">Control de créditos</option>
+                    <option value="pagadas">Cotizaciones pagadas</option>
+                  </select>
+                </label>
+                <label class="filter-field" for="filtroMesReporte"><span>Mes</span>
+                  <input type="month" id="filtroMesReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 shadow-sm" aria-label="Filtrar por mes" />
+                </label>
+                <label class="filter-field" for="filtroFechaDesdeReporte"><span>Desde</span>
+                  <input type="date" id="filtroFechaDesdeReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Fecha desde del reporte" />
+                </label>
+                <label class="filter-field" for="filtroFechaHastaReporte"><span>Hasta</span>
+                  <input type="date" id="filtroFechaHastaReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Fecha hasta del reporte" />
+                </label>
+                <label class="filter-field" for="filtroMonedaReporte"><span>Moneda</span>
+                  <select id="filtroMonedaReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Filtrar reporte por moneda">
+                    <option value="">Todas las monedas</option>
+                    <option value="USD">Monto en USD</option>
+                    <option value="Bs">Monto en Bs</option>
+                  </select>
+                </label>
+                <label class="filter-field" for="filtroClienteReporte"><span>Cliente</span>
+                  <select id="filtroClienteReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm min-w-[200px] focus:ring-2 focus:ring-blue-500 shadow-sm">
+                    <option value="">Todos los clientes</option>
+                  </select>
+                </label>
                 <button
                   id="btnExportarPDF"
                   class="px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition flex items-center gap-2 text-sm shadow-sm cursor-pointer"
                 >
                   <i class="fas fa-file-pdf"></i> Imprimir / PDF
+                </button>
+                <button
+                  id="btnExportarCSV"
+                  class="px-4 py-2 bg-emerald-700 text-white font-medium rounded-lg hover:bg-emerald-800 transition flex items-center gap-2 text-sm shadow-sm cursor-pointer"
+                >
+                  <i class="fas fa-file-csv"></i> CSV
+                </button>
+                <button
+                  id="btnExportarXLSX"
+                  class="px-4 py-2 bg-green-700 text-white font-medium rounded-lg hover:bg-green-800 transition flex items-center gap-2 text-sm shadow-sm cursor-pointer"
+                >
+                  <i class="fas fa-file-excel"></i> Excel
                 </button>
               </div>
               <p class="text-xs text-gray-500 -mt-4 mb-4">
@@ -384,6 +401,36 @@
               class="overflow-x-auto border border-gray-200 rounded-lg"
               id="tablaReportesContainer"
             ></div>
+          </div>
+        </section>
+
+        <!-- ==================== HISTORIAL ==================== -->
+        <section id="view-auditoria" class="view-section hidden">
+          <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+            <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <div>
+                <h2 class="text-xl font-bold text-gray-800">
+                  <i class="fas fa-clipboard-list text-blue-600 mr-2"></i>Historial de cambios
+                </h2>
+                <p class="text-sm text-gray-500 mt-1">Últimos movimientos de clientes, cotizaciones y pagos.</p>
+              </div>
+              <button id="btnActualizarAuditoria" type="button" class="px-3 py-2 text-sm text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg">
+                <i class="fas fa-sync-alt mr-1"></i>Actualizar
+              </button>
+            </div>
+            <div class="overflow-x-auto border border-gray-200 rounded-lg">
+              <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                  <tr>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Fecha</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Usuario</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Movimiento</th>
+                    <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyAuditoria" class="bg-white divide-y divide-gray-200 text-sm"></tbody>
+              </table>
+            </div>
           </div>
         </section>
       </main>
@@ -398,7 +445,7 @@
     >
       <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6">
         <div class="flex justify-between items-center mb-4 border-b pb-3">
-          <h3 class="text-lg font-bold text-gray-800">
+          <h3 id="tituloClienteModal" class="text-lg font-bold text-gray-800">
             <i class="fas fa-user-plus text-green-600 mr-2"></i>Nuevo Cliente
           </h3>
           <button
@@ -477,7 +524,7 @@
         class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto"
       >
         <div class="flex justify-between items-center mb-4 border-b pb-3">
-          <h3 class="text-lg font-bold text-gray-800">
+          <h3 id="tituloCotizacionModal" class="text-lg font-bold text-gray-800">
             <i class="fas fa-file-invoice text-blue-600 mr-2"></i>Nueva
             Cotización
           </h3>
@@ -490,6 +537,7 @@
           </button>
         </div>
         <form id="formCotizacion" autocomplete="off">
+          <p id="cotizacionConAbonosAviso" class="hidden mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"></p>
           <div class="mb-3">
             <label
               for="cotNumeroFactura"

@@ -1,6 +1,11 @@
-import { crearCliente } from '../services/cliente.service.js';
+import { actualizarCliente, crearCliente } from '../services/cliente.service.js';
 import { registrarAbono } from '../services/abono.service.js';
-import { obtenerCotizacionesPorCliente, crearCotizacion, DIAS_CREDITO } from '../services/cotizacion.service.js';
+import {
+    actualizarCotizacion,
+    obtenerCotizacionesPorCliente,
+    crearCotizacion,
+    DIAS_CREDITO
+} from '../services/cotizacion.service.js';
 import { obtenerTasaBCV } from '../services/bcv.service.js';
 import { formatUSD, round2 } from '../utils/currencyUtils.js';
 import { aFecha, getHoy, sumarDias } from '../utils/dateUtils.js';
@@ -56,6 +61,31 @@ export function configurarFormCliente(recargarCallback) {
     const form = document.getElementById('formCliente');
     if (!form || form.dataset.configured) return;
     form.dataset.configured = "true";
+    const titulo = document.getElementById('tituloClienteModal');
+    const botonGuardar = form.querySelector('[type="submit"]');
+
+    function prepararNuevoCliente() {
+        form.reset();
+        delete form.dataset.editingId;
+        if (titulo) titulo.innerHTML = '<i class="fas fa-user-plus text-green-600 mr-2"></i>Nuevo Cliente';
+        if (botonGuardar) botonGuardar.innerHTML = '<i class="fas fa-save"></i> Guardar';
+    }
+
+    document.getElementById('btnNuevoCliente')?.addEventListener('click', prepararNuevoCliente);
+    document.getElementById('btnNuevoClienteDesdeClientes')?.addEventListener('click', prepararNuevoCliente);
+
+    window.addEventListener('editarClienteSeleccionado', event => {
+        const cliente = event.detail?.cliente;
+        if (!cliente) return;
+        form.reset();
+        form.dataset.editingId = cliente.id;
+        document.getElementById('clienteNombre').value = cliente.nombreEmpresa || '';
+        document.getElementById('clienteTelefono').value = cliente.telefono || '';
+        document.getElementById('clienteDireccion').value = cliente.direccion || '';
+        if (titulo) titulo.innerHTML = '<i class="fas fa-user-edit text-blue-600 mr-2"></i>Editar Cliente';
+        if (botonGuardar) botonGuardar.innerHTML = '<i class="fas fa-save"></i> Guardar Cambios';
+        abrirModal('modalCliente');
+    });
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -72,16 +102,19 @@ export function configurarFormCliente(recargarCallback) {
         const btn = form.querySelector('[type="submit"]');
         btn.disabled = true;
         try {
-            const resultado = await crearCliente({ nombreEmpresa, telefono, direccion });
+            const editingId = form.dataset.editingId;
+            const resultado = editingId
+                ? await actualizarCliente(editingId, { nombreEmpresa, telefono, direccion })
+                : await crearCliente({ nombreEmpresa, telefono, direccion });
             if (resultado.success) {
-                showToast('Cliente creado exitosamente', 'success');
-                form.reset();
+                showToast(editingId ? 'Cliente actualizado' : 'Cliente creado exitosamente', 'success');
+                prepararNuevoCliente();
                 cerrarModal('modalCliente');
                 if (typeof recargarCallback === 'function') recargarCallback();
             }
         } catch (error) {
             showToast(`Error: ${error.message}`, 'error');
-            console.error('Error al crear cliente:', error);
+            console.error('Error al guardar cliente:', error);
         } finally {
             btn.disabled = false;
         }
@@ -101,6 +134,35 @@ export function configurarFormCotizacion(recargarCallback) {
     const montoBsInput = document.getElementById('cotMontoBs');
     const montoUSDLabel = document.getElementById('cotMontoUSDLabel');
     const montoBsLabel = document.getElementById('cotMontoBsLabel');
+    const avisoAbonos = document.getElementById('cotizacionConAbonosAviso');
+    const titulo = document.getElementById('tituloCotizacionModal');
+    const botonGuardar = form.querySelector('[type="submit"]');
+    const clienteSelect = document.getElementById('cotCliente');
+    const inputObservaciones = document.getElementById('cotObservaciones');
+    const camposFinancieros = [
+        clienteSelect,
+        fechaEmision,
+        monedaOrigen,
+        montoUSDInput,
+        montoBsInput
+    ];
+
+    function prepararNuevaCotizacion() {
+        form.reset();
+        delete form.dataset.editingId;
+        clienteSelect.querySelectorAll('option[data-cliente-inactivo]').forEach(option => option.remove());
+        camposFinancieros.forEach(campo => { campo.disabled = false; });
+        if (avisoAbonos) {
+            avisoAbonos.classList.add('hidden');
+            avisoAbonos.textContent = '';
+        }
+        if (titulo) titulo.innerHTML = '<i class="fas fa-file-invoice text-blue-600 mr-2"></i>Nueva Cotización';
+        if (botonGuardar) botonGuardar.innerHTML = '<i class="fas fa-save"></i> Guardar';
+        monedaOrigen.value = 'USD';
+        actualizarCamposMonto();
+        fechaEmision.value = getHoy();
+        actualizarVencimiento();
+    }
 
     function actualizarCamposMonto() {
         const enBs = monedaOrigen.value === 'Bs';
@@ -130,11 +192,49 @@ export function configurarFormCotizacion(recargarCallback) {
     monedaOrigen.addEventListener('change', actualizarCamposMonto);
 
     document.getElementById('btnNuevaCotizacion')?.addEventListener('click', () => {
+        prepararNuevaCotizacion();
+        abrirModal('modalCotizacion');
+    });
+
+    window.addEventListener('editarCotizacionSeleccionada', event => {
+        const cot = event.detail?.cotizacion;
+        if (!cot) return;
+
+        camposFinancieros.forEach(campo => { campo.disabled = false; });
         form.reset();
-        monedaOrigen.value = 'USD';
+        form.dataset.editingId = cot.id;
+        document.getElementById('cotNumeroFactura').value = cot.numeroFactura || '';
+        clienteSelect.querySelectorAll('option[data-cliente-inactivo]').forEach(option => option.remove());
+        if (cot.clienteId && !Array.from(clienteSelect.options).some(option => option.value === cot.clienteId)) {
+            const option = document.createElement('option');
+            option.value = cot.clienteId;
+            option.textContent = `${cot.clienteNombre || 'Cliente'} (desactivado)`;
+            option.dataset.clienteInactivo = 'true';
+            clienteSelect.appendChild(option);
+        }
+        clienteSelect.value = cot.clienteId || '';
+        fechaEmision.value = cot.fechaEmision || '';
+        monedaOrigen.value = cot.monedaOrigen || 'USD';
+        montoUSDInput.value = Number(cot.montoDeudaUSD || 0).toFixed(2);
+        montoBsInput.value = Number(cot.montoDeudaBs || 0).toFixed(2);
+        inputObservaciones.value = cot.observaciones || '';
         actualizarCamposMonto();
-        fechaEmision.value = getHoy();
         actualizarVencimiento();
+
+        const tieneAbonos = event.detail?.tieneAbonos ?? Number(cot.montoPagadoUSD) > 0;
+        if (tieneAbonos) {
+            [clienteSelect, fechaEmision, monedaOrigen, montoUSDInput, montoBsInput]
+                .forEach(campo => { campo.disabled = true; });
+            if (avisoAbonos) {
+                avisoAbonos.textContent = 'Esta cotización tiene abonos registrados. Solo puedes cambiar el número de factura y las observaciones; el cliente, la fecha y los montos quedan protegidos.';
+                avisoAbonos.classList.remove('hidden');
+            }
+        } else if (avisoAbonos) {
+            avisoAbonos.classList.add('hidden');
+        }
+
+        if (titulo) titulo.innerHTML = '<i class="fas fa-file-invoice text-blue-600 mr-2"></i>Editar Cotización';
+        if (botonGuardar) botonGuardar.innerHTML = '<i class="fas fa-save"></i> Guardar Cambios';
         abrirModal('modalCotizacion');
     });
 
@@ -142,7 +242,6 @@ export function configurarFormCotizacion(recargarCallback) {
         e.preventDefault();
 
         const numeroFactura = document.getElementById('cotNumeroFactura').value.trim();
-        const clienteSelect = document.getElementById('cotCliente');
         const clienteId = clienteSelect.value;
         const clienteNombre = clienteSelect.selectedOptions[0]?.text || '';
         const moneda = monedaOrigen.value;
@@ -159,7 +258,7 @@ export function configurarFormCotizacion(recargarCallback) {
         const btn = form.querySelector('[type="submit"]');
         btn.disabled = true;
         try {
-            const resultado = await crearCotizacion({
+            const data = {
                 numeroFactura,
                 clienteId,
                 clienteNombre,
@@ -168,17 +267,21 @@ export function configurarFormCotizacion(recargarCallback) {
                 montoDeudaUSD: montoUSD,
                 monedaOrigen: moneda,
                 observaciones
-            });
+            };
+            const editingId = form.dataset.editingId;
+            const resultado = editingId
+                ? await actualizarCotizacion(editingId, data)
+                : await crearCotizacion(data);
 
             if (resultado.success) {
-                showToast('Cotización creada exitosamente', 'success');
-                form.reset();
+                showToast(editingId ? 'Cotización actualizada' : 'Cotización creada exitosamente', 'success');
+                prepararNuevaCotizacion();
                 cerrarModal('modalCotizacion');
                 if (typeof recargarCallback === 'function') recargarCallback();
             }
         } catch (error) {
             showToast(`Error: ${error.message}`, 'error');
-            console.error('Error al crear cotización:', error);
+            console.error('Error al guardar cotización:', error);
         } finally {
             btn.disabled = false;
         }

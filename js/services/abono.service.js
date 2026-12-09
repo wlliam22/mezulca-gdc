@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { round2 } from '../utils/currencyUtils.js';
 import { getHoy } from '../utils/dateUtils.js';
+import { registrarAuditoriaEnTransaccion } from './audit.service.js';
 
 function ordenarAbonos(abonos) {
     const clave = (abono) => String(
@@ -67,6 +68,21 @@ export async function registrarAbono({ cotizacionId, clienteId, monto, montoBs =
             montoPagadoUSD: nuevoPagado,
             updatedAt: serverTimestamp()
         });
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: 'registrar_abono',
+            entidad: 'abono',
+            entidadId: abonoRef.id,
+            descripcion: `Registró un abono de $${montoAplicado.toFixed(2)} a la cotización ${cot.numeroFactura || ''}`,
+            cambios: {
+                cotizacionId,
+                clienteId,
+                montoUSD: montoAplicado,
+                montoBs: round2(montoBs) || 0,
+                tasaBCV: Number(tasaBCV) || 0,
+                metodoPago: metodo,
+                fechaAbono: fecha || getHoy()
+            }
+        });
 
         return {
             success: true,
@@ -101,6 +117,20 @@ export async function anularAbono(abonoId) {
         }
 
         transaction.update(abonoRef, { activo: false, anuladoAt: serverTimestamp() });
+        registrarAuditoriaEnTransaccion(transaction, {
+            accion: 'anular_abono',
+            entidad: 'abono',
+            entidadId: abonoId,
+            descripcion: `Anuló un abono de $${monto.toFixed(2)}`,
+            cambios: {
+                cotizacionId: abono.cotizacionId,
+                clienteId: abono.clienteId,
+                montoUSD: monto,
+                montoBs: Number(abono.montoBs) || 0,
+                metodoPago: abono.metodoPago || '',
+                fechaAbono: abono.fechaAbono || abono.fecha || ''
+            }
+        });
         return { success: true };
     });
 }

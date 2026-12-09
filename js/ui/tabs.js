@@ -4,7 +4,8 @@ export function setupTabs() {
         cotizaciones: document.getElementById('view-cotizaciones'),
         clientes: document.getElementById('view-clientes'),
         eliminadas: document.getElementById('view-eliminadas'),
-        reportes: document.getElementById('view-reportes')
+        reportes: document.getElementById('view-reportes'),
+        auditoria: document.getElementById('view-auditoria')
     };
     
     tabs.forEach(tab => {
@@ -33,6 +34,9 @@ export function setupTabs() {
             // Cargar datos de reportes si es necesario
             if (view === 'reportes') {
                 document.getElementById('filtroMesReporte')?.dispatchEvent(new Event('change'));
+            }
+            if (view === 'auditoria') {
+                window.dispatchEvent(new Event('cargarAuditoria'));
             }
         });
     });

@@ -20,6 +20,8 @@ import {
   anularAbono,
 } from "./services/abono.service.js";
 import { obtenerInfoTasaBCV } from "./services/bcv.service.js";
+import { obtenerHistorialAuditoria } from "./services/audit.service.js";
+import { exportarReporteCSV, exportarReporteXLSX } from "./services/export.service.js";
 import {
   renderizarCotizaciones,
   renderizarResumenDia,
@@ -29,6 +31,7 @@ import {
   renderizarCotizacionesEliminadas,
   renderizarReportePagadasHTML,
   renderizarAbonosCotizacionHTML,
+  renderizarHistorialAuditoria,
 } from "./ui/renderer.js";
 import {
   configurarModales,
@@ -53,6 +56,16 @@ let cotizacionesActivas = [];
 let cotizacionesEliminadas = [];
 const abonosCotizacionCache = new Map();
 
+function actualizarNombresClientes(cotizaciones) {
+  const nombresPorId = new Map(clientesCache.map(cliente => [cliente.id, cliente.nombreEmpresa]));
+  return cotizaciones.map(cotizacion => {
+    const clienteNombre = nombresPorId.get(cotizacion.clienteId);
+    return clienteNombre
+      ? { ...cotizacion, clienteNombre }
+      : cotizacion;
+  });
+}
+
 (async function init() {
   const user = await checkAuth();
   if (!user) return;
@@ -71,6 +84,18 @@ const abonosCotizacionCache = new Map();
 
   setupTabs();
   configurarModales();
+
+  async function cargarAuditoria() {
+    try {
+      renderizarHistorialAuditoria(await obtenerHistorialAuditoria());
+    } catch (error) {
+      console.error("Error al cargar historial:", error);
+      showToast("No se pudo cargar el historial de cambios", "error");
+    }
+  }
+  window.addEventListener("cargarAuditoria", cargarAuditoria);
+  document.getElementById("btnActualizarAuditoria")
+    ?.addEventListener("click", cargarAuditoria);
 
   const mesSelector = document.getElementById("mesSelector");
   const buscarInput = document.getElementById("buscarCliente");
@@ -189,6 +214,7 @@ const abonosCotizacionCache = new Map();
         "Todos los clientes",
       );
       pintarClientes();
+      if (cotizacionesActivas.length) pintarCotizaciones();
     } catch (error) {
       console.error("Error al cargar clientes:", error);
       showToast("Error al conectar con la base de datos", "error");
@@ -208,7 +234,7 @@ const abonosCotizacionCache = new Map();
           cotizacionesActivas,
           mesSelector?.value || getMesActual(),
         );
-    const lista = cotizacionesBase.filter((cot) => {
+    const lista = actualizarNombresClientes(cotizacionesBase).filter((cot) => {
       const fecha = String(cot.fechaEmision || "");
       return (!b ||
           (cot.clienteNombre || "").toLowerCase().includes(b) ||
@@ -309,6 +335,39 @@ const abonosCotizacionCache = new Map();
   mostrarTasa();
   configurarReportes();
 
+  window.addEventListener("editarCliente", (event) => {
+    const cliente = clientesCache.find(c => c.id === event.detail?.clienteId);
+    if (!cliente) {
+      showToast("No se encontró el cliente seleccionado", "error");
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("editarClienteSeleccionado", {
+      detail: { cliente }
+    }));
+  });
+
+  window.addEventListener("editarCotizacion", async (event) => {
+    const cotizacion = cotizacionesActivas.find(c => c.id === event.detail?.cotizacionId);
+    if (!cotizacion) {
+      showToast("No se encontró la cotización seleccionada", "error");
+      return;
+    }
+    try {
+      const abonos = abonosCotizacionCache.has(cotizacion.id)
+        ? abonosCotizacionCache.get(cotizacion.id)
+        : await obtenerAbonosPorCotizacion(cotizacion.id);
+      window.dispatchEvent(new CustomEvent("editarCotizacionSeleccionada", {
+        detail: {
+          cotizacion,
+          tieneAbonos: abonos.length > 0 || Number(cotizacion.montoPagadoUSD) > 0
+        }
+      }));
+    } catch (error) {
+      console.error("Error al verificar abonos de la cotización:", error);
+      showToast("No se pudo verificar si la cotización tiene abonos", "error");
+    }
+  });
+
   /* ---------- Eventos de eliminación ---------- */
   window.addEventListener("eliminarCliente", async (e) => {
     const { clienteId, clienteNombre } = e.detail;
@@ -332,7 +391,7 @@ const abonosCotizacionCache = new Map();
     const { cotizacionId, numeroFactura } = e.detail;
     const ok = await mostrarConfirmacion({
       titulo: "¿Eliminar cotización?",
-      mensaje: `Se eliminará la cotización ${numeroFactura} y dejará de contarse en los consolidados, junto con sus abonos. Las cotizaciones no se pueden editar.`,
+      mensaje: `Se eliminará la cotización ${numeroFactura} y dejará de contarse en los consolidados, junto con sus abonos.`,
       textoBotonAceptar: "Eliminar",
       tipo: "danger",
     });
@@ -413,6 +472,9 @@ function configurarReportes() {
   const filtroCliente = document.getElementById("filtroClienteReporte");
   const tipoReporte = document.getElementById("tipoReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
+  const btnCSV = document.getElementById("btnExportarCSV");
+  const btnXLSX = document.getElementById("btnExportarXLSX");
+  let reporteActual = null;
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
@@ -422,6 +484,7 @@ function configurarReportes() {
     const clienteId = filtroCliente?.value || "";
     const tipo = tipoReporte?.value || "mensual";
     if (!contenedor) return;
+    reporteActual = null;
 
     try {
       const cotizacionesBase = clienteId
@@ -429,7 +492,7 @@ function configurarReportes() {
         : (desde || hasta)
           ? await obtenerCotizacionesActivas()
           : await obtenerCotizacionesPorMes(mes);
-      const cotizaciones = cotizacionesBase.filter((cot) => {
+      const cotizaciones = actualizarNombresClientes(cotizacionesBase).filter((cot) => {
         if (cot.activo === false) return false;
         const fecha = String(cot.fechaEmision || "");
         return (!desde || fecha >= desde) &&
@@ -445,15 +508,21 @@ function configurarReportes() {
         const nombreCliente = clienteObj ? clienteObj.nombreEmpresa : "CLIENTE";
 
         if (tipo === "pagadas") {
+          const pagadas = cotizaciones.filter((c) => c.estatus === "Pagado");
+          const ids = pagadas.map(c => c.id);
+          const abonos = await obtenerAbonosPorCotizaciones(ids);
+          reporteActual = { cotizaciones: pagadas, abonos, referencia: nombreCliente };
           contenedor.innerHTML = renderizarReportePagadasHTML(
             nombreCliente,
-            cotizaciones.filter((c) => c.estatus === "Pagado"),
+            pagadas,
+            abonos,
           );
         } else {
           const cotizacionesPendientes = cotizaciones.filter((c) => c.estatus !== "Pagado");
           const abonos = await obtenerAbonosPorCotizaciones(
             cotizacionesPendientes.map((c) => c.id),
           );
+          reporteActual = { cotizaciones: cotizacionesPendientes, abonos, referencia: nombreCliente };
           contenedor.innerHTML = renderizarReporteClienteHTML(
             nombreCliente,
             cotizacionesPendientes,
@@ -462,15 +531,20 @@ function configurarReportes() {
         }
       } else {
         if (tipo === "pagadas") {
+          const pagadas = cotizaciones.filter((c) => c.estatus === "Pagado");
+          const abonos = await obtenerAbonosPorCotizaciones(pagadas.map(c => c.id));
+          reporteActual = { cotizaciones: pagadas, abonos, referencia };
           contenedor.innerHTML = renderizarReportePagadasHTML(
             referencia,
-            cotizaciones.filter((c) => c.estatus === "Pagado"),
+            pagadas,
+            abonos,
           );
         } else {
           const cotizacionesPendientes = cotizaciones.filter((c) => c.estatus !== "Pagado");
           const abonos = await obtenerAbonosPorCotizaciones(
             cotizacionesPendientes.map((c) => c.id),
           );
+          reporteActual = { cotizaciones: cotizacionesPendientes, abonos, referencia };
           contenedor.innerHTML = renderizarReporteMensualHTML(
             referencia,
             cotizacionesPendientes,
@@ -506,6 +580,23 @@ function configurarReportes() {
     }
     window.print();
   });
+
+  function exportarReporte(formato) {
+    if (!reporteActual) {
+      showToast("Espera a que el reporte termine de cargar", "warning");
+      return;
+    }
+    try {
+      if (formato === "csv") exportarReporteCSV(reporteActual);
+      else exportarReporteXLSX(reporteActual);
+      showToast(`Reporte exportado a ${formato.toUpperCase()}`, "success");
+    } catch (error) {
+      console.error(`Error al exportar reporte ${formato}:`, error);
+      showToast(error.message || `No se pudo exportar a ${formato.toUpperCase()}`, "error");
+    }
+  }
+  btnCSV?.addEventListener("click", () => exportarReporte("csv"));
+  btnXLSX?.addEventListener("click", () => exportarReporte("xlsx"));
 
   // Anular abonos desde el reporte del cliente
   contenedor?.addEventListener("click", async (e) => {

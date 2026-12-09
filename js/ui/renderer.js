@@ -69,6 +69,10 @@ export function renderizarCotizaciones(cotizaciones, containerId, abonosCache = 
                 </td>
                 <td class="px-4 py-3 text-sm text-center">
                     <div class="flex justify-center gap-2">
+                        <button type="button" class="btn-editar-cotizacion px-2 py-1 text-xs text-blue-700 hover:bg-blue-50 rounded transition cursor-pointer"
+                                data-cotizacion-id="${e(cot.id)}" title="Editar cotización" aria-label="Editar cotización ${e(cot.numeroFactura)}">
+                            <i class="fas fa-pen"></i>
+                        </button>
                         <label class="inline-flex items-center gap-1 text-xs text-gray-600" title="Marcar cotización como pagada">
                             <input type="checkbox" class="toggle-pago-cotizacion rounded text-green-600 focus:ring-green-500"
                                    data-cotizacion-id="${e(cot.id)}"
@@ -148,6 +152,14 @@ export function renderizarCotizaciones(cotizaciones, containerId, abonosCache = 
                     clienteId: this.dataset.clienteId,
                     saldo: parseFloat(this.dataset.saldo)
                 }
+            }));
+        });
+    });
+
+    tbody.querySelectorAll('.btn-editar-cotizacion').forEach(btn => {
+        btn.addEventListener('click', function () {
+            window.dispatchEvent(new CustomEvent('editarCotizacion', {
+                detail: { cotizacionId: this.dataset.cotizacionId }
             }));
         });
     });
@@ -313,13 +325,21 @@ export function renderizarClientes(clientes, containerId) {
                             <i class="fas fa-map-marker-alt mr-2 text-gray-400 text-xs"></i>${e(cliente.direccion)}
                         </p>` : ''}
                 </div>
-                <button type="button"
-                        class="btn-eliminar-cliente text-gray-400 hover:text-red-600 p-1.5 rounded transition cursor-pointer"
-                        data-cliente-id="${e(cliente.id)}"
-                        data-cliente-nombre="${e(cliente.nombreEmpresa)}"
-                        title="Desactivar cliente">
-                    <i class="fas fa-trash-alt text-sm"></i>
-                </button>
+                <div class="flex items-center gap-1">
+                    <button type="button"
+                            class="btn-editar-cliente text-gray-400 hover:text-blue-600 p-1.5 rounded transition cursor-pointer"
+                            data-cliente-id="${e(cliente.id)}"
+                            title="Editar cliente" aria-label="Editar cliente ${e(cliente.nombreEmpresa)}">
+                        <i class="fas fa-pen text-sm"></i>
+                    </button>
+                    <button type="button"
+                            class="btn-eliminar-cliente text-gray-400 hover:text-red-600 p-1.5 rounded transition cursor-pointer"
+                            data-cliente-id="${e(cliente.id)}"
+                            data-cliente-nombre="${e(cliente.nombreEmpresa)}"
+                            title="Desactivar cliente">
+                        <i class="fas fa-trash-alt text-sm"></i>
+                    </button>
+                </div>
             </div>
             <div class="mt-3 pt-2 border-t border-gray-100 flex justify-between items-center text-xs text-gray-400">
                 <span class="font-mono text-[10px]">ID: ${e(cliente.id.slice(0, 8))}...</span>
@@ -331,6 +351,14 @@ export function renderizarClientes(clientes, containerId) {
         </div>`;
     }).join('');
 
+    container.querySelectorAll('.btn-editar-cliente').forEach(btn => {
+        btn.addEventListener('click', function () {
+            window.dispatchEvent(new CustomEvent('editarCliente', {
+                detail: { clienteId: this.dataset.clienteId }
+            }));
+        });
+    });
+
     container.querySelectorAll('.btn-eliminar-cliente').forEach(btn => {
         btn.addEventListener('click', function () {
             window.dispatchEvent(new CustomEvent('eliminarCliente', {
@@ -338,6 +366,81 @@ export function renderizarClientes(clientes, containerId) {
             }));
         });
     });
+}
+
+const ACCIONES_AUDITORIA = {
+    crear: 'Creación',
+    editar: 'Edición',
+    eliminar: 'Eliminación',
+    restaurar: 'Restauración',
+    marcar_pagada: 'Marcada como pagada',
+    reabrir_pago: 'Pago restablecido',
+    registrar_abono: 'Abono registrado',
+    anular_abono: 'Abono anulado',
+    desactivar: 'Cliente desactivado'
+};
+
+const CAMPOS_AUDITORIA = {
+    nombreEmpresa: 'Nombre',
+    telefono: 'Teléfono',
+    direccion: 'Dirección',
+    numeroFactura: 'Factura',
+    clienteNombre: 'Cliente',
+    fechaEmision: 'Emisión',
+    montoDeudaUSD: 'Deuda USD',
+    montoDeudaBs: 'Deuda Bs',
+    observaciones: 'Observaciones',
+    montoUSD: 'Abono USD',
+    montoBs: 'Abono Bs',
+    metodoPago: 'Método',
+    fechaAbono: 'Fecha de pago',
+    tasaBCV: 'Tasa BCV'
+};
+
+function renderizarCambiosAuditoria(cambios = {}) {
+    if (cambios.anterior && cambios.nuevo) {
+        return Object.keys(cambios.nuevo)
+            .filter(clave => cambios.anterior[clave] !== cambios.nuevo[clave])
+            .map(clave => {
+                const nombre = CAMPOS_AUDITORIA[clave] || clave;
+                const anterior = cambios.anterior[clave] ?? '—';
+                const nuevo = cambios.nuevo[clave] ?? '—';
+                return `${nombre}: ${anterior} → ${nuevo}`;
+            })
+            .join(' · ');
+    }
+
+    return [
+        cambios.montoUSD != null ? `Abono ${formatUSD(cambios.montoUSD)}` : '',
+        cambios.montoBs ? formatBs(cambios.montoBs) : '',
+        cambios.metodoPago || '',
+        cambios.fechaAbono ? formatFechaConAnio(cambios.fechaAbono) : ''
+    ].filter(Boolean).join(' · ');
+}
+
+export function renderizarHistorialAuditoria(eventos = [], containerId = 'tbodyAuditoria') {
+    const tbody = document.getElementById(containerId);
+    if (!tbody) return;
+    if (!eventos.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="px-4 py-8 text-center text-gray-500">Todavía no hay movimientos registrados.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = eventos.map(evento => {
+        const fecha = evento.creadoAt?.toDate ? evento.creadoAt.toDate() : evento.creadoAt;
+        const fechaValida = aFecha(fecha);
+        const detalle = [evento.descripcion, renderizarCambiosAuditoria(evento.cambios)]
+            .filter(Boolean)
+            .join(' · ');
+        return `
+            <tr>
+                <td class="px-4 py-3 whitespace-nowrap">${fechaValida ? `${formatFechaConAnio(fechaValida)} ${fechaValida.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })}` : 'Pendiente'}</td>
+                <td class="px-4 py-3">${e(evento.usuario) || '-'}</td>
+                <td class="px-4 py-3 whitespace-nowrap">${e(ACCIONES_AUDITORIA[evento.accion] || evento.accion || '-')}</td>
+                <td class="px-4 py-3 min-w-[240px]">${e(detalle) || '-'}</td>
+            </tr>
+        `;
+    }).join('');
 }
 
 /* ========================= REPORTE POR CLIENTE ========================= */
@@ -548,13 +651,20 @@ export function renderizarReporteMensualHTML(nombreMes, cotizaciones = [], abono
     `;
 }
 
-export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
+export function renderizarReportePagadasHTML(referencia, cotizaciones = [], abonos = []) {
     const td = 'border: 1px solid #d1d5db; padding: 7px;';
     let totalBs = 0;
     let totalUSD = 0;
+    let totalAbonado = 0;
+    const abonosPorCotizacion = agruparAbonosPorCotizacion(abonos);
     const filas = cotizaciones.map((cot) => {
         totalBs += Number(cot.montoDeudaBs) || 0;
         totalUSD += Number(cot.montoDeudaUSD) || 0;
+        const pagos = abonosPorCotizacion.get(cot.id) || [];
+        const abonado = pagos.length
+            ? sumarAbonosUSD(pagos)
+            : Number(cot.montoPagadoUSD) || 0;
+        totalAbonado = round2(totalAbonado + abonado);
         return `
             <tr>
                 <td style="${td} font-family: monospace;">${e(cot.numeroFactura) || '-'}</td>
@@ -562,8 +672,11 @@ export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
                 <td style="${td}">${e(cot.clienteNombre) || '-'}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatBs(cot.montoDeudaBs)}</td>
                 <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(cot.montoDeudaUSD)}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(abonado)}</td>
+                <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(0)}</td>
                 <td style="${td} text-align: center;">Pagada${cot.pagadaManual ? ' (marcada manualmente)' : ''}</td>
             </tr>
+            ${renderizarFilaDetalleAbonos(cot, pagos, 8, td)}
         `;
     }).join('');
 
@@ -573,7 +686,7 @@ export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
             <table style="width: 100%; border-collapse: collapse; font-size: 11px; border: 1px solid #000;">
                 <thead>
                     <tr>
-                        <td colspan="6" style="${td} padding: 12px; text-align: center; background:#1e3a8a; color:#fff;">
+                        <td colspan="8" style="${td} padding: 12px; text-align: center; background:#1e3a8a; color:#fff;">
                             <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
                                 <h2 style="margin: 0; font-size: 16px; font-weight: bold; text-transform: uppercase;">
                                     COTIZACIONES PAGADAS · ${e(referencia).toUpperCase()}
@@ -588,17 +701,21 @@ export function renderizarReportePagadasHTML(referencia, cotizaciones = []) {
                         <th style="${td}">CLIENTE</th>
                         <th style="${td}">MONTO Bs</th>
                         <th style="${td}">MONTO $</th>
+                        <th style="${td}">ABONOS $</th>
+                        <th style="${td}">SALDO $</th>
                         <th style="${td}">ESTADO</th>
                     </tr>
                 </thead>
                 <tbody>
-                    ${filas || `<tr><td colspan="6" style="${td} padding: 18px; text-align: center; color:#6b7280;">No hay cotizaciones pagadas</td></tr>`}
+                    ${filas || `<tr><td colspan="8" style="${td} padding: 18px; text-align: center; color:#6b7280;">No hay cotizaciones pagadas</td></tr>`}
                 </tbody>
                 <tfoot>
                     <tr style="font-weight: bold; background-color: #eff6ff;">
                         <td colspan="3" style="${td} text-align: right;">TOTALES:</td>
                         <td style="${td} text-align: right; white-space: nowrap;">${formatBs(totalBs)}</td>
                         <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalUSD)}</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(totalAbonado)}</td>
+                        <td style="${td} text-align: right; white-space: nowrap;">${formatUSD(0)}</td>
                         <td style="${td}"></td>
                     </tr>
                 </tfoot>
