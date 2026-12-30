@@ -21,7 +21,11 @@ import {
 } from "./services/abono.service.js";
 import { obtenerInfoTasaBCV } from "./services/bcv.service.js";
 import { obtenerHistorialAuditoria } from "./services/audit.service.js";
-import { exportarReporteCSV, exportarReporteXLSX } from "./services/export.service.js";
+import {
+  exportarReporteCSV,
+  exportarReporteXLSX,
+  prepararReporteWhatsAppWeb,
+} from "./services/export.service.js";
 import {
   renderizarCotizaciones,
   renderizarResumenDia,
@@ -30,6 +34,7 @@ import {
   renderizarReporteMensualHTML,
   renderizarCotizacionesEliminadas,
   renderizarReportePagadasHTML,
+  renderizarReporteVencidasHTML,
   renderizarAbonosCotizacionHTML,
   renderizarHistorialAuditoria,
 } from "./ui/renderer.js";
@@ -45,6 +50,7 @@ import {
   formatFechaCorta,
 } from "./utils/dateUtils.js";
 import { formatBs } from "./utils/currencyUtils.js";
+import { filtrarCotizacionesVencidas } from "./utils/reportUtils.js";
 import { cargarClientesEnSelect } from "./ui/selects.js";
 import { setupTabs } from "./ui/tabs.js";
 import { showToast } from "./utils/toast.js";
@@ -465,16 +471,42 @@ function actualizarNombresClientes(cotizaciones) {
 /* ============================== REPORTES ============================== */
 function configurarReportes() {
   const btnPDF = document.getElementById("btnExportarPDF");
+  const btnWhatsAppPDF = document.getElementById("btnEnviarReporteWhatsApp");
   const filtroMes = document.getElementById("filtroMesReporte");
   const filtroFechaDesde = document.getElementById("filtroFechaDesdeReporte");
   const filtroFechaHasta = document.getElementById("filtroFechaHastaReporte");
   const filtroMoneda = document.getElementById("filtroMonedaReporte");
   const filtroCliente = document.getElementById("filtroClienteReporte");
   const tipoReporte = document.getElementById("tipoReporte");
+  const descripcionReporte = document.getElementById("descripcionReporte");
+  const ayudaFiltrosReporte = document.getElementById("ayudaFiltrosReporte");
   const contenedor = document.getElementById("tablaReportesContainer");
   const btnCSV = document.getElementById("btnExportarCSV");
   const btnXLSX = document.getElementById("btnExportarXLSX");
   let reporteActual = null;
+
+  function actualizarFiltrosReporte() {
+    const esVencidas = tipoReporte?.value === "vencidas";
+    [
+      "filtroMesReporteWrapper",
+      "filtroFechaDesdeReporteWrapper",
+      "filtroFechaHastaReporteWrapper",
+    ].forEach(id => {
+      const campo = document.getElementById(id);
+      if (campo) campo.style.display = esVencidas ? "none" : "";
+    });
+    if (descripcionReporte) {
+      descripcionReporte.textContent = esVencidas
+        ? "Vista global de todos los clientes con cotizaciones vencidas y saldo pendiente. Las cotizaciones pagadas y eliminadas no aparecen."
+        : "";
+      descripcionReporte.classList.toggle("hidden", !esVencidas);
+    }
+    if (ayudaFiltrosReporte) {
+      ayudaFiltrosReporte.textContent = esVencidas
+        ? "Puedes limitar la lista por cliente o moneda; por defecto se muestran todos."
+        : "Al indicar un rango de fechas, este reemplaza el filtro por mes.";
+    }
+  }
 
   async function cargarReportes() {
     const mes = filtroMes?.value || getMesActual();
@@ -489,21 +521,34 @@ function configurarReportes() {
     try {
       const cotizacionesBase = clienteId
         ? await obtenerCotizacionesPorCliente(clienteId)
-        : (desde || hasta)
+        : tipo === "vencidas" || (desde || hasta)
           ? await obtenerCotizacionesActivas()
           : await obtenerCotizacionesPorMes(mes);
-      const cotizaciones = actualizarNombresClientes(cotizacionesBase).filter((cot) => {
-        if (cot.activo === false) return false;
-        const fecha = String(cot.fechaEmision || "");
-        return (!desde || fecha >= desde) &&
-          (!hasta || fecha <= hasta) &&
-          (!moneda || (cot.monedaOrigen || "USD") === moneda);
-      });
+      const cotizacionesConNombre = actualizarNombresClientes(cotizacionesBase);
+      const cotizaciones = tipo === "vencidas"
+        ? filtrarCotizacionesVencidas(cotizacionesConNombre, moneda)
+        : cotizacionesConNombre.filter((cot) => {
+            if (cot.activo === false) return false;
+            const fecha = String(cot.fechaEmision || "");
+            return (!desde || fecha >= desde) &&
+              (!hasta || fecha <= hasta) &&
+              (!moneda || (cot.monedaOrigen || "USD") === moneda);
+          });
       const referencia = (desde || hasta)
         ? `Rango ${desde || "inicio"} al ${hasta || "fin"}`
         : getNombreMes(mes);
 
-      if (clienteId) {
+      if (tipo === "vencidas") {
+        const abonos = await obtenerAbonosPorCotizaciones(cotizaciones.map(c => c.id));
+        const fechaCorte = new Date();
+        const referenciaVencidas = `Vencidas al ${formatFechaCorta(fechaCorte)}`;
+        reporteActual = { cotizaciones, abonos, referencia: referenciaVencidas };
+        contenedor.innerHTML = renderizarReporteVencidasHTML(
+          fechaCorte,
+          cotizaciones,
+          abonos,
+        );
+      } else if (clienteId) {
         const clienteObj = clientesCache.find((c) => c.id === clienteId);
         const nombreCliente = clienteObj ? clienteObj.nombreEmpresa : "CLIENTE";
 
@@ -570,7 +615,11 @@ function configurarReportes() {
   filtroFechaHasta?.addEventListener("change", cargarReportes);
   filtroMoneda?.addEventListener("change", cargarReportes);
   filtroCliente?.addEventListener("change", cargarReportes);
-  tipoReporte?.addEventListener("change", cargarReportes);
+  tipoReporte?.addEventListener("change", () => {
+    actualizarFiltrosReporte();
+    cargarReportes();
+  });
+  actualizarFiltrosReporte();
 
   // Exportar: se abre el diálogo de impresión -> "Guardar como PDF"
   btnPDF?.addEventListener("click", () => {
@@ -579,6 +628,24 @@ function configurarReportes() {
       return;
     }
     window.print();
+  });
+
+  btnWhatsAppPDF?.addEventListener("click", () => {
+    if (!reporteActual) {
+      showToast("Espera a que el reporte termine de cargar", "warning");
+      return;
+    }
+
+    btnWhatsAppPDF.disabled = true;
+    try {
+      prepararReporteWhatsAppWeb(reporteActual);
+      showToast("WhatsApp Web se abrió. Adjunta el PDF descargado en el chat", "success");
+    } catch (error) {
+      console.error("Error al compartir reporte por WhatsApp:", error);
+      showToast(error.message || "No se pudo preparar el PDF", "error");
+    } finally {
+      btnWhatsAppPDF.disabled = false;
+    }
   });
 
   function exportarReporte(formato) {

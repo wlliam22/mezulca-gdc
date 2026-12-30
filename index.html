@@ -262,18 +262,21 @@
                   </td>
                   <td
                     id="totalBs"
+                    data-label="Total Bs"
                     class="px-4 py-3 text-right text-sm text-gray-900"
                   >
                     Bs 0,00
                   </td>
                   <td
                     id="totalUSD"
+                    data-label="Total USD"
                     class="px-4 py-3 text-right text-sm text-gray-900"
                   >
                     $ 0,00
                   </td>
                   <td
                     id="totalSaldo"
+                    data-label="Saldo USD"
                     class="px-4 py-3 text-right text-sm text-gray-900"
                   >
                     $ 0,00
@@ -346,20 +349,22 @@
                 Con cliente: <b>Resumen del cliente</b>.
                 Los controles excluyen las cotizaciones pagadas e indican abonos y saldo pendiente.
               </p>
+              <p id="descripcionReporte" class="hidden mb-4 rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-800"></p>
               <div class="report-filters flex flex-wrap gap-4 mb-6">
                 <label class="filter-field" for="tipoReporte"><span>Reporte</span>
                   <select id="tipoReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Tipo de reporte">
                     <option value="mensual">Control de créditos</option>
+                    <option value="vencidas">Clientes con créditos vencidos</option>
                     <option value="pagadas">Cotizaciones pagadas</option>
                   </select>
                 </label>
-                <label class="filter-field" for="filtroMesReporte"><span>Mes</span>
+                <label id="filtroMesReporteWrapper" class="filter-field" for="filtroMesReporte"><span>Mes</span>
                   <input type="month" id="filtroMesReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 shadow-sm" aria-label="Filtrar por mes" />
                 </label>
-                <label class="filter-field" for="filtroFechaDesdeReporte"><span>Desde</span>
+                <label id="filtroFechaDesdeReporteWrapper" class="filter-field" for="filtroFechaDesdeReporte"><span>Desde</span>
                   <input type="date" id="filtroFechaDesdeReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Fecha desde del reporte" />
                 </label>
-                <label class="filter-field" for="filtroFechaHastaReporte"><span>Hasta</span>
+                <label id="filtroFechaHastaReporteWrapper" class="filter-field" for="filtroFechaHastaReporte"><span>Hasta</span>
                   <input type="date" id="filtroFechaHastaReporte" class="px-3 py-2 border border-gray-300 rounded-lg text-sm shadow-sm" aria-label="Fecha hasta del reporte" />
                 </label>
                 <label class="filter-field" for="filtroMonedaReporte"><span>Moneda</span>
@@ -381,6 +386,15 @@
                   <i class="fas fa-file-pdf"></i> Imprimir / PDF
                 </button>
                 <button
+                  id="btnEnviarReporteWhatsApp"
+                  type="button"
+                  class="px-4 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition flex items-center gap-2 text-sm shadow-sm cursor-pointer disabled:opacity-50"
+                  title="Descarga el PDF y abre WhatsApp Web para adjuntarlo"
+                  aria-label="Abrir WhatsApp Web con el reporte PDF"
+                >
+                  <i class="fab fa-whatsapp"></i> WhatsApp Web + PDF
+                </button>
+                <button
                   id="btnExportarCSV"
                   class="px-4 py-2 bg-emerald-700 text-white font-medium rounded-lg hover:bg-emerald-800 transition flex items-center gap-2 text-sm shadow-sm cursor-pointer"
                 >
@@ -393,7 +407,7 @@
                   <i class="fas fa-file-excel"></i> Excel
                 </button>
               </div>
-              <p class="text-xs text-gray-500 -mt-4 mb-4">
+              <p id="ayudaFiltrosReporte" class="text-xs text-gray-500 -mt-4 mb-4">
                 Al indicar un rango de fechas, este reemplaza el filtro por mes.
               </p>
             </div>
@@ -892,6 +906,8 @@
         }
       }
     </script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
     <script type="module" src="./js/app.js"></script>
   </body>
 </html>

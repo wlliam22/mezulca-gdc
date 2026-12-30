@@ -6,14 +6,20 @@ async function desdeBCV() {
     });
     if (!r.ok) throw new Error('bcv.org.ve ' + r.status);
     const html = await r.text();
-    const usd = html.match(
-        /<div\b[^>]*class=["'][^"']*\bcol-sm-6\b[^"']*\bcol-xs-6\b[^"']*["'][^>]*>[\s\S]*?<span\b[^>]*>\s*USD\s*<\/span>[\s\S]*?<\/div>\s*<div\b[^>]*class=["'][^"']*\bcol-sm-6\b[^"']*\bcentrado\b[^"']*\btextp\b[^"']*["'][^>]*>[\s\S]*?<strong\b[^>]*class=["'][^"']*\bstrong-tb\b[^"']*["'][^>]*>\s*([\d.,]+)\s*<\/strong>/i
+    const bloqueDolar = html.match(
+        /<div\b(?=[^>]*\bid=["']dolar["'])[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/i
+    );
+    const usd = bloqueDolar?.[1].match(
+        /<strong\b[^>]*class=["'][^"']*\bstrong-tb\b[^"']*["'][^>]*>\s*([\d.,]+)\s*<\/strong>/i
     );
     if (!usd) throw new Error('No se encontró la tasa USD en el HTML del BCV');
 
     const tasa = Number(usd[1].replace(/\./g, '').replace(',', '.'));
     if (!(tasa > 0)) throw new Error('Tasa BCV inválida');
-    return { tasa, fechaFuente: null, fuente: 'bcv.org.ve' };
+    const fecha = html.match(
+        /Fecha\s+Valor:\s*<span\b[^>]*\bcontent=["']([^"']+)["']/i
+    );
+    return { tasa, fechaFuente: fecha?.[1] || null, fuente: 'bcv.org.ve' };
 }
 
 async function desdeJustCarlux() {

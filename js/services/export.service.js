@@ -103,6 +103,54 @@ export function exportarReporteXLSX(reporte) {
     xlsx.writeFile(libro, nombreArchivo(reporte.referencia, 'xlsx'));
 }
 
+export function crearReportePDF(reporte) {
+    const JsPDF = window.jspdf?.jsPDF;
+    if (!JsPDF) throw new Error('No se pudo cargar el módulo de exportación PDF');
+
+    const doc = new JsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    if (typeof doc.autoTable !== 'function') {
+        throw new Error('No se pudo cargar la tabla para el reporte PDF');
+    }
+
+    doc.setFontSize(15);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Control de créditos - ${reporte.referencia || 'Reporte'}`, 14, 15);
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Generado: ${formatFechaConAnio(new Date())}`, 14, 22);
+
+    const filas = filasExportacion(reporte);
+    doc.autoTable({
+        head: [filas[0]],
+        body: filas.slice(1).map(fila => fila.map(valor =>
+            typeof valor === 'number' ? valor.toFixed(2) : String(valor ?? '')
+        )),
+        startY: 28,
+        margin: { left: 10, right: 10 },
+        styles: { fontSize: 6, cellPadding: 1.5, overflow: 'linebreak' },
+        headStyles: { fillColor: [31, 41, 55], textColor: 255 },
+        theme: 'striped',
+        horizontalPageBreak: true,
+        horizontalPageBreakRepeat: 0
+    });
+
+    return doc.output('blob');
+}
+
+export function prepararReporteWhatsAppWeb(reporte) {
+    const blob = crearReportePDF(reporte);
+    const archivo = nombreArchivo(reporte.referencia, 'pdf');
+    const mensaje = `Reporte de créditos: ${reporte.referencia || 'Reporte'}. Adjunto el archivo PDF.`;
+    const enlaceWhatsApp = document.createElement('a');
+    enlaceWhatsApp.href = `https://web.whatsapp.com/send?text=${encodeURIComponent(mensaje)}`;
+    enlaceWhatsApp.target = '_blank';
+    enlaceWhatsApp.rel = 'noopener noreferrer';
+    document.body.appendChild(enlaceWhatsApp);
+    enlaceWhatsApp.click();
+    enlaceWhatsApp.remove();
+    descargar(blob, archivo);
+}
+
 function descargar(blob, archivo) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

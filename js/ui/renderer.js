@@ -42,7 +42,7 @@ export function renderizarCotizaciones(cotizaciones, containerId, abonosCache = 
 
         html += `
             <tr class="hover:bg-gray-50 transition cursor-pointer" data-cotizacion-row>
-                <td class="px-4 py-3 text-sm font-mono whitespace-nowrap">
+                <td data-label="Factura" class="px-4 py-3 text-sm font-mono whitespace-nowrap">
                     <button type="button" class="btn-toggle-abonos inline-flex items-center gap-2 text-left hover:text-blue-700"
                             aria-expanded="false" aria-controls="abonos-cot-${e(cot.id)}"
                             data-cotizacion-id="${e(cot.id)}" data-loaded="${abonosCargados}">
@@ -50,24 +50,24 @@ export function renderizarCotizaciones(cotizaciones, containerId, abonosCache = 
                         <span>${e(cot.numeroFactura) || '-'}</span>
                     </button>${obs}
                 </td>
-                <td class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaEmision)}</td>
-                <td class="px-4 py-3 text-sm text-center">${cot.diasCredito || 5}</td>
-                <td class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaVencimiento)}</td>
-                <td class="px-4 py-3 text-sm font-medium">${e(cot.clienteNombre) || '-'}</td>
-                <td class="px-4 py-3 text-sm text-right whitespace-nowrap">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
-                <td class="px-4 py-3 text-sm text-right font-medium whitespace-nowrap">${formatUSD(cot.montoDeudaUSD)}</td>
-                <td class="px-4 py-3 text-sm text-right font-bold whitespace-nowrap ${cot.saldoPendiente > 0 ? 'text-red-600' : 'text-green-600'}">
+                <td data-label="Emisión" class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaEmision)}</td>
+                <td data-label="Crédito (días)" class="px-4 py-3 text-sm text-center">${cot.diasCredito || 5}</td>
+                <td data-label="Vence" class="px-4 py-3 text-sm">${formatFechaCorta(cot.fechaVencimiento)}</td>
+                <td data-label="Cliente" class="px-4 py-3 text-sm font-medium">${e(cot.clienteNombre) || '-'}</td>
+                <td data-label="Deuda Bs" class="px-4 py-3 text-sm text-right whitespace-nowrap">${cot.montoDeudaBs ? formatBs(cot.montoDeudaBs) : '-'}</td>
+                <td data-label="Deuda USD" class="px-4 py-3 text-sm text-right font-medium whitespace-nowrap">${formatUSD(cot.montoDeudaUSD)}</td>
+                <td data-label="Saldo USD" class="px-4 py-3 text-sm text-right font-bold whitespace-nowrap ${cot.saldoPendiente > 0 ? 'text-red-600' : 'text-green-600'}">
                     ${formatUSD(cot.saldoPendiente)}
                 </td>
-                <td class="px-4 py-3 text-sm text-center ${cot.diasVencidos > 0 ? 'text-red-600 font-bold' : 'text-gray-400'}">
+                <td data-label="Días vencidos" class="px-4 py-3 text-sm text-center ${cot.diasVencidos > 0 ? 'text-red-600 font-bold' : 'text-gray-400'}">
                     ${cot.diasVencidos > 0 ? cot.diasVencidos : '-'}
                 </td>
-                <td class="px-4 py-3 text-sm text-center">
+                <td data-label="Estado" class="px-4 py-3 text-sm text-center">
                     <span class="px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center ${badgeColor}">
                         <i class="fas ${icono} mr-1.5"></i>${e(cot.estatus)}
                     </span>
                 </td>
-                <td class="px-4 py-3 text-sm text-center">
+                <td data-label="Acciones" class="px-4 py-3 text-sm text-center">
                     <div class="flex justify-center gap-2">
                         <button type="button" class="btn-editar-cotizacion px-2 py-1 text-xs text-blue-700 hover:bg-blue-50 rounded transition cursor-pointer"
                                 data-cotizacion-id="${e(cot.id)}" title="Editar cotización" aria-label="Editar cotización ${e(cot.numeroFactura)}">
@@ -720,6 +720,130 @@ export function renderizarReportePagadasHTML(referencia, cotizaciones = [], abon
                     </tr>
                 </tfoot>
             </table>
+        </div>
+    `;
+}
+
+export function renderizarReporteVencidasHTML(fechaCorte, cotizaciones = [], abonos = []) {
+    const abonosPorCotizacion = agruparAbonosPorCotizacion(abonos);
+    const clientes = new Map();
+    let totalDeuda = 0;
+    let totalAbonado = 0;
+    let totalSaldo = 0;
+
+    cotizaciones.forEach(cot => {
+        const claveCliente = cot.clienteId || cot.clienteNombre || 'sin-cliente';
+        const cliente = clientes.get(claveCliente) || {
+            nombre: cot.clienteNombre || 'Cliente sin nombre',
+            cotizaciones: [],
+            deudaBs: 0,
+            deudaUSD: 0,
+            abonadoUSD: 0,
+            saldoUSD: 0
+        };
+        const pagos = abonosPorCotizacion.get(cot.id) || [];
+        const deudaUSD = Number(cot.montoDeudaUSD) || 0;
+        const abonadoUSD = pagos.length
+            ? sumarAbonosUSD(pagos)
+            : Number(cot.montoPagadoUSD) || 0;
+        const saldoUSD = Math.max(0, round2(deudaUSD - abonadoUSD));
+
+        cliente.cotizaciones.push({ cot, pagos, deudaUSD, abonadoUSD, saldoUSD });
+        cliente.deudaBs = round2(cliente.deudaBs + (Number(cot.montoDeudaBs) || 0));
+        cliente.deudaUSD = round2(cliente.deudaUSD + deudaUSD);
+        cliente.abonadoUSD = round2(cliente.abonadoUSD + abonadoUSD);
+        cliente.saldoUSD = round2(cliente.saldoUSD + saldoUSD);
+        clientes.set(claveCliente, cliente);
+
+        totalDeuda = round2(totalDeuda + deudaUSD);
+        totalAbonado = round2(totalAbonado + abonadoUSD);
+        totalSaldo = round2(totalSaldo + saldoUSD);
+    });
+
+    const grupos = [...clientes.values()]
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+        .map(cliente => {
+            const filas = cliente.cotizaciones
+                .sort((a, b) => String(a.cot.fechaVencimiento || '').localeCompare(String(b.cot.fechaVencimiento || '')))
+                .map(({ cot, pagos, deudaUSD, abonadoUSD, saldoUSD }) => `
+                    <tr class="border-t border-gray-200">
+                        <td class="px-3 py-3 font-mono font-semibold">${e(cot.numeroFactura) || '-'}</td>
+                        <td class="px-3 py-3 whitespace-nowrap">${formatFechaConAnio(cot.fechaEmision)}</td>
+                        <td class="px-3 py-3 whitespace-nowrap">${formatFechaConAnio(cot.fechaVencimiento)}</td>
+                        <td class="px-3 py-3 text-center font-semibold text-red-700">${Number(cot.diasVencidos) || 0}</td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap">${formatBs(cot.montoDeudaBs)}</td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap">${formatUSD(deudaUSD)}</td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap text-emerald-700">${formatUSD(abonadoUSD)}</td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap font-bold text-red-700">${formatUSD(saldoUSD)}</td>
+                    </tr>
+                    ${renderizarFilaDetalleAbonos(cot, pagos, 8, 'border: 1px solid #e5e7eb;')}
+                `).join('');
+
+            return `
+                <section class="mb-5 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3">
+                        <div>
+                            <h3 class="font-bold text-gray-800">${e(cliente.nombre)}</h3>
+                            <p class="text-xs text-gray-500">${cliente.cotizaciones.length} ${cliente.cotizaciones.length === 1 ? 'cotización vencida' : 'cotizaciones vencidas'}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-xs text-gray-500">Saldo pendiente</p>
+                            <p class="font-bold text-red-700">${formatUSD(cliente.saldoUSD)}</p>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm text-gray-700">
+                            <thead class="bg-white text-xs uppercase tracking-wide text-gray-500">
+                                <tr>
+                                    <th class="px-3 py-3 text-left">Factura</th>
+                                    <th class="px-3 py-3 text-left">Emisión</th>
+                                    <th class="px-3 py-3 text-left">Vencimiento</th>
+                                    <th class="px-3 py-3 text-center">Días vencida</th>
+                                    <th class="px-3 py-3 text-right">Deuda Bs</th>
+                                    <th class="px-3 py-3 text-right">Deuda USD</th>
+                                    <th class="px-3 py-3 text-right">Abonado</th>
+                                    <th class="px-3 py-3 text-right">Saldo USD</th>
+                                </tr>
+                            </thead>
+                            <tbody>${filas}</tbody>
+                            <tfoot class="border-t border-gray-200 bg-gray-50 font-semibold">
+                                <tr>
+                                    <td colspan="4" class="px-3 py-3 text-right">Total del cliente</td>
+                                    <td class="px-3 py-3 text-right whitespace-nowrap">${formatBs(cliente.deudaBs)}</td>
+                                    <td class="px-3 py-3 text-right whitespace-nowrap">${formatUSD(cliente.deudaUSD)}</td>
+                                    <td class="px-3 py-3 text-right whitespace-nowrap text-emerald-700">${formatUSD(cliente.abonadoUSD)}</td>
+                                    <td class="px-3 py-3 text-right whitespace-nowrap text-red-700">${formatUSD(cliente.saldoUSD)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </section>
+            `;
+        }).join('');
+
+    return `
+        <div class="space-y-4 p-3 sm:p-5">
+            <header class="rounded-xl border border-red-100 bg-red-50 p-4 sm:p-5">
+                <p class="text-xs font-bold uppercase tracking-wider text-red-700">Cartera vencida</p>
+                <h2 class="mt-1 text-xl font-bold text-gray-900">Clientes con saldo vencido</h2>
+                <p class="mt-1 text-sm text-gray-600">Corte al ${formatFechaConAnio(fechaCorte)}. Se excluyen cotizaciones pagadas y eliminadas.</p>
+            </header>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div class="rounded-xl border border-gray-200 bg-white p-4">
+                    <p class="text-xs font-semibold uppercase text-gray-500">Clientes vencidos</p>
+                    <p class="mt-1 text-2xl font-bold text-gray-900">${clientes.size}</p>
+                </div>
+                <div class="rounded-xl border border-gray-200 bg-white p-4">
+                    <p class="text-xs font-semibold uppercase text-gray-500">Cotizaciones vencidas</p>
+                    <p class="mt-1 text-2xl font-bold text-gray-900">${cotizaciones.length}</p>
+                </div>
+                <div class="rounded-xl border border-red-100 bg-white p-4">
+                    <p class="text-xs font-semibold uppercase text-gray-500">Saldo total pendiente</p>
+                    <p class="mt-1 text-2xl font-bold text-red-700">${formatUSD(totalSaldo)}</p>
+                    <p class="mt-1 text-xs text-gray-500">Deuda ${formatUSD(totalDeuda)} · Abonado ${formatUSD(totalAbonado)}</p>
+                </div>
+            </div>
+            ${grupos || '<div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center text-sm text-gray-500">No hay clientes con cotizaciones vencidas pendientes de pago.</div>'}
         </div>
     `;
 }

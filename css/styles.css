@@ -1,4 +1,66 @@
 /* Modales */
+:root {
+    color-scheme: light;
+    --app-border: #e2e8f0;
+    --app-muted: #64748b;
+}
+
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    min-width: 320px;
+    line-height: 1.45;
+}
+
+main,
+main > section,
+.app-header-content,
+.app-nav > div {
+    min-width: 0;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 3px solid rgb(59 130 246 / 45%);
+    outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+    max-width: 100%;
+}
+
+.overflow-x-auto {
+    max-width: 100%;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+.overflow-x-auto::-webkit-scrollbar {
+    height: 0.4rem;
+}
+
+.overflow-x-auto::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 999px;
+}
+
+.login-page {
+    min-height: 100vh;
+    min-height: 100svh;
+}
+
+.login-card {
+    padding: clamp(1.25rem, 5vw, 2rem);
+}
+
 .modal {
     display: none;
     transition: opacity 0.3s ease;
@@ -98,6 +160,10 @@ input[type="file"] {
         -webkit-overflow-scrolling: touch;
     }
 
+    .app-tabs > * + * {
+        margin-left: 0;
+    }
+
     .tab-btn {
         font-size: 0.75rem;
         flex: 0 0 auto;
@@ -148,9 +214,107 @@ input[type="file"] {
     .filter-field input,
     .filter-field select {
         width: 100%;
-        font-size: 0.75rem;
+        font-size: 1rem;
         padding-left: 0.5rem;
         padding-right: 0.5rem;
+    }
+
+    #tablaCotizaciones {
+        display: block;
+        min-width: 0;
+        width: 100%;
+    }
+
+    #tablaCotizaciones thead {
+        display: none;
+    }
+
+    #tablaCotizaciones tbody,
+    #tablaCotizaciones tfoot {
+        display: block;
+        width: 100%;
+    }
+
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0.625rem;
+        overflow: hidden;
+        border: 1px solid var(--app-border);
+        border-radius: 0.75rem;
+        background: #fff;
+        box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+    }
+
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.2rem;
+        min-width: 0;
+        padding: 0.65rem 0.75rem;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 0.8125rem;
+        text-align: left !important;
+        overflow-wrap: anywhere;
+    }
+
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td::before {
+        color: var(--app-muted);
+        content: attr(data-label);
+        font-size: 0.625rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td[data-label="Factura"],
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td[data-label="Cliente"],
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td[data-label="Acciones"] {
+        grid-column: 1 / -1;
+    }
+
+    #tablaCotizaciones tbody > tr[data-cotizacion-row] td[data-label="Acciones"] > div {
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
+
+    #tablaCotizaciones tbody > tr:not([data-cotizacion-row]) {
+        display: block;
+    }
+
+    #tablaCotizaciones tbody > tr:not([data-cotizacion-row]) > td {
+        display: block;
+        width: 100%;
+    }
+
+    #tablaCotizaciones tfoot > tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0.625rem;
+        padding: 0.5rem;
+        border: 1px solid var(--app-border);
+        border-radius: 0.75rem;
+        background: #f8fafc;
+    }
+
+    #tablaCotizaciones tfoot > tr > td:first-child {
+        grid-column: 1 / -1;
+        text-align: left;
+    }
+
+    #tablaCotizaciones tfoot > tr > td[colspan="3"] {
+        display: none;
+    }
+
+    #tablaCotizaciones tfoot > tr > td[data-label]::before {
+        display: block;
+        color: var(--app-muted);
+        content: attr(data-label);
+        font-size: 0.625rem;
+        font-weight: 700;
+        text-align: left;
+        text-transform: uppercase;
     }
 
     .report-filters {
@@ -161,6 +325,12 @@ input[type="file"] {
 
     .report-filters > .filter-field:last-of-type {
         grid-column: 1 / -1;
+    }
+
+    .report-filters > button {
+        grid-column: 1 / -1;
+        justify-content: center;
+        min-height: 2.75rem;
     }
 
     #view-reportes > div,
@@ -187,6 +357,33 @@ input[type="file"] {
         max-height: 92dvh;
         padding: 1rem;
         border-radius: 1rem 1rem 0.75rem 0.75rem;
+    }
+
+    .modal input,
+    .modal select,
+    .modal textarea {
+        font-size: 1rem;
+    }
+}
+
+@media (max-width: 400px) {
+    .cotizaciones-toolbar > div:first-child {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #mesSelector,
+    #btnNuevaCotizacion {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .report-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .report-filters > .filter-field:last-of-type,
+    .report-filters > button {
+        grid-column: 1;
     }
 }
 
